@@ -1,0 +1,500 @@
+package com.graficasbk.app.ui.screens.team
+
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.graficasbk.app.data.repository.ScheduleRepository
+import com.graficasbk.app.data.storage.SchedulePhotoStorage
+import com.graficasbk.app.domain.calculator.RestPeriodChecker
+import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
+import com.graficasbk.app.domain.model.DailyScheduleMeta
+import com.graficasbk.app.domain.model.EmployeeProfile
+import com.graficasbk.app.domain.model.ShiftStatus
+import com.graficasbk.app.domain.model.TeamShiftEntry
+import com.graficasbk.app.domain.model.WorkShift
+import com.graficasbk.app.domain.ocr.BkScheduleParser
+import com.graficasbk.app.domain.ocr.ParsedScheduleResult
+import com.graficasbk.app.domain.ocr.ParsedScheduleRow
+import com.graficasbk.app.domain.ocr.ScheduleImageRecognizer
+import com.graficasbk.app.notifications.ShiftNotificationHelper
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.time.LocalTime
+
+data class TeamUiState(
+    val isLoading: Boolean = true,
+    val selectedDate: LocalDate = LocalDate.now(),
+    val entries: List<TeamShiftEntry> = emptyList(),
+    val dailyMeta: DailyScheduleMeta? = null,
+    val searchQuery: String = "",
+    val currentUserShift: WorkShift? = null,
+    val scanProgressText: String? = null,
+    val reviewSession: ScanReviewSession? = null,
+    val feedbackMessage: String? = null
+) {
+    val isProcessingPhoto: Boolean
+        get() = scanProgressText != null
+
+    private val filteredEntries: List<TeamShiftEntry>
+        get() {
+            val q = searchQuery.trim()
+            if (q.isEmpty()) return entries
+            return entries.filter {
+                it.employee.fullName.contains(q, ignoreCase = true) ||
+                        it.employee.legajo.contains(q, ignoreCase = true)
+            }
+        }
+
+    val workingEntries: List<TeamShiftEntry>
+        get() = filteredEntries
+            .filter { it.shift.status == ShiftStatus.WORKING }
+            .sortedWith(
+                compareBy<TeamShiftEntry>(
+                    { businessDayStartMinutes(it.shift.startTime) },
+                    { it.shift.displayOrder ?: Int.MAX_VALUE },
+                    { it.employee.fullName }
+                )
+            )
+
+    private fun businessDayStartMinutes(startTime: LocalTime?): Int {
+        if (startTime == null) return Int.MAX_VALUE
+        val rawMinutes = startTime.hour * 60 + startTime.minute
+        val businessDayStart = 5 * 60 + 30 // 05:30 AM
+        return if (rawMinutes < businessDayStart) {
+            rawMinutes + (24 * 60) // 00:00..05:29 van al final (cierre)
+        } else {
+            rawMinutes
+        }
+    }
+
+    val offEntries: List<TeamShiftEntry>
+        get() = filteredEntries
+            .filter { it.shift.status == ShiftStatus.OFF }
+            .sortedWith(
+                compareBy<TeamShiftEntry>(
+                    { it.shift.displayOrder ?: Int.MAX_VALUE },
+                    { it.employee.fullName }
+                )
+            )
+
+    val totalWorkingCount: Int
+        get() = entries.count { it.shift.status == ShiftStatus.WORKING }
+
+    val totalOffCount: Int
+        get() = entries.count { it.shift.status == ShiftStatus.OFF }
+
+    val totalTeamMinutes: Long
+        get() = entries.sumOf { ShiftHoursCalculator.calculateShiftMinutes(it.shift) }
+
+    val availableImageFile: File?
+        get() = dailyMeta?.imageFilePath
+            ?.let { File(it) }
+            ?.takeIf { it.exists() && it.length() > 0L }
+
+    fun overlapsWithCurrentUser(otherShift: WorkShift): Boolean {
+        val myShift = currentUserShift ?: return false
+        if (myShift.status != ShiftStatus.WORKING || otherShift.status != ShiftStatus.WORKING) return false
+        if (myShift.employeeLegajo == otherShift.employeeLegajo) return false
+        val myStart = RestPeriodChecker.shiftStartDateTime(myShift) ?: return false
+        val myEnd = RestPeriodChecker.shiftEndDateTime(myShift) ?: return false
+        val otherStart = RestPeriodChecker.shiftStartDateTime(otherShift) ?: return false
+        val otherEnd = RestPeriodChecker.shiftEndDateTime(otherShift) ?: return false
+        return otherStart.isBefore(myEnd) && myStart.isBefore(otherEnd)
+    }
+}
+
+private data class TeamUiOverlays(
+    val searchQuery: String,
+    val scanProgressText: String?,
+    val reviewSession: ScanReviewSession?,
+    val feedbackMessage: String?
+)
+
+class TeamViewModel(
+    private val repository: ScheduleRepository,
+    private val recognizer: ScheduleImageRecognizer
+) : ViewModel() {
+
+    private val spanishLocale = Locale.forLanguageTag("es-AR")
+    private val shortDateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+    private val selectedDate = MutableStateFlow(LocalDate.now())
+    private val searchQuery = MutableStateFlow("")
+    private val scanProgressText = MutableStateFlow<String?>(null)
+    private val reviewSession = MutableStateFlow<ScanReviewSession?>(null)
+    private val feedbackMessage = MutableStateFlow<String?>(null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<TeamUiState> = selectedDate
+        .flatMapLatest { date ->
+            val repoDataFlow = combine(
+                repository.observeTeamShiftsForDate(date),
+                repository.observeDailyMeta(date),
+                repository.observeCurrentUser()
+            ) { entries, meta, currentUser ->
+                Triple(entries, meta, currentUser)
+            }
+
+            val overlaysFlow = combine(
+                searchQuery,
+                scanProgressText,
+                reviewSession,
+                feedbackMessage
+            ) { query, progress, session, message ->
+                TeamUiOverlays(query, progress, session, message)
+            }
+
+            combine(repoDataFlow, overlaysFlow) { (entries, meta, currentUser), overlays ->
+                val myShift = currentUser?.let { user ->
+                    entries.firstOrNull { it.employee.legajo == user.legajo }?.shift
+                }
+                TeamUiState(
+                    isLoading = false,
+                    selectedDate = date,
+                    entries = entries,
+                    dailyMeta = meta,
+                    searchQuery = overlays.searchQuery,
+                    currentUserShift = myShift,
+                    scanProgressText = overlays.scanProgressText,
+                    reviewSession = overlays.reviewSession,
+                    feedbackMessage = overlays.feedbackMessage
+                )
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = TeamUiState(isLoading = true)
+        )
+
+    fun selectDate(date: LocalDate) {
+        selectedDate.value = date
+    }
+
+    fun previousDay() {
+        selectedDate.value = selectedDate.value.minusDays(1)
+    }
+
+    fun nextDay() {
+        selectedDate.value = selectedDate.value.plusDays(1)
+    }
+
+    fun goToToday() {
+        selectedDate.value = LocalDate.now()
+    }
+
+    fun updateSearchQuery(query: String) {
+        searchQuery.value = query
+    }
+
+    fun notifyFeedback(message: String) {
+        feedbackMessage.value = message
+    }
+
+    fun consumeFeedbackMessage() {
+        feedbackMessage.value = null
+    }
+
+    fun analyzeScheduleImages(context: Context, uris: List<Uri>) {
+        if (uris.isEmpty() || scanProgressText.value != null) return
+
+        val appContext = context.applicationContext
+        val originDate = selectedDate.value
+
+        viewModelScope.launch {
+            val scannedPages = mutableListOf<PendingScannedPage>()
+            var failedCount = 0
+
+            try {
+                uris.forEachIndexed { index, uri ->
+                    scanProgressText.value = if (uris.size == 1) {
+                        "Analizando gráfica..."
+                    } else {
+                        "Analizando gráfica ${index + 1} de ${uris.size}..."
+                    }
+
+                    val stagedFile = runCatching {
+                        SchedulePhotoStorage.saveStagedScanPhoto(appContext, uri)
+                    }.getOrNull()
+
+                    if (stagedFile == null) {
+                        failedCount++
+                        return@forEachIndexed
+                    }
+
+                    val parsed = runCatching {
+                        val lines = recognizer.recognizeLines(stagedFile)
+                        BkScheduleParser.parse(lines)
+                    }.getOrElse {
+                        ParsedScheduleResult(
+                            detectedDate = null,
+                            storeName = "",
+                            scheduleVersion = 1,
+                            expectedAssignments = null,
+                            expectedTotalHours = null,
+                            rows = emptyList(),
+                            rawLineCount = 0,
+                            warnings = listOf("No se pudo ejecutar el OCR sobre esta foto.")
+                        )
+                    }
+
+                    scannedPages.add(
+                        PendingScannedPage(
+                            stagedImageFile = stagedFile,
+                            selectedDate = parsed.detectedDate,
+                            dateDetectedByOcr = parsed.detectedDate != null,
+                            parsedResult = parsed
+                        )
+                    )
+                }
+
+                if (scannedPages.isEmpty()) {
+                    feedbackMessage.value = "No se pudo abrir ninguna de las imágenes seleccionadas."
+                } else {
+                    val ordered = scannedPages.sortedWith(compareBy(nullsLast()) { it.selectedDate })
+                    reviewSession.value = ScanReviewSession(
+                        pages = ordered,
+                        activePageIndex = 0,
+                        originTeamDate = originDate
+                    )
+                    if (failedCount > 0) {
+                        feedbackMessage.value = "Se omitieron $failedCount imagen(es) que no se pudieron abrir."
+                    }
+                }
+            } finally {
+                scanProgressText.value = null
+            }
+        }
+    }
+
+    fun selectReviewPage(index: Int) {
+        val session = reviewSession.value ?: return
+        if (index in session.pages.indices) {
+            reviewSession.value = session.copy(activePageIndex = index)
+        }
+    }
+
+    fun removeReviewPage(index: Int) {
+        val session = reviewSession.value ?: return
+        val removed = session.pages.getOrNull(index) ?: return
+        SchedulePhotoStorage.deleteFileSafely(removed.stagedImageFile)
+
+        val remaining = session.pages.filterIndexed { i, _ -> i != index }
+        if (remaining.isEmpty()) {
+            reviewSession.value = null
+        } else {
+            val nextIndex = index.coerceAtMost(remaining.lastIndex)
+            reviewSession.value = session.copy(pages = remaining, activePageIndex = nextIndex)
+        }
+    }
+
+    fun updateReviewPageDate(pageIndex: Int, newDate: LocalDate) {
+        updatePage(pageIndex) { page ->
+            page.copy(
+                selectedDate = newDate,
+                dateDetectedByOcr = false,
+                parsedResult = page.parsedResult.copy(detectedDate = newDate)
+            )
+        }
+    }
+
+    fun updateReviewPageVersion(pageIndex: Int, newVersion: Int) {
+        updatePage(pageIndex) { page ->
+            page.copy(
+                parsedResult = page.parsedResult.copy(scheduleVersion = newVersion.coerceAtLeast(1))
+            )
+        }
+    }
+
+    fun upsertReviewRow(pageIndex: Int, row: ParsedScheduleRow) {
+        updatePage(pageIndex) { page ->
+            val existingRows = page.parsedResult.rows
+            val index = existingRows.indexOfFirst { it.id == row.id }
+            val updatedRows = if (index >= 0) {
+                existingRows.toMutableList().apply { this[index] = row }
+            } else {
+                existingRows + row
+            }
+            page.copy(parsedResult = page.parsedResult.copy(rows = updatedRows))
+        }
+    }
+
+    fun deleteReviewRow(pageIndex: Int, rowId: String) {
+        updatePage(pageIndex) { page ->
+            val updatedRows = page.parsedResult.rows.filterNot { it.id == rowId }
+            page.copy(parsedResult = page.parsedResult.copy(rows = updatedRows))
+        }
+    }
+
+    fun cancelReviewSession() {
+        val session = reviewSession.value ?: return
+        session.pages.forEach { SchedulePhotoStorage.deleteFileSafely(it.stagedImageFile) }
+        reviewSession.value = null
+    }
+
+    fun confirmSaveReviewSession(context: Context) {
+        val session = reviewSession.value ?: return
+        if (!session.allPagesHaveDate || session.isSaving) return
+
+        val appContext = context.applicationContext
+        reviewSession.value = session.copy(isSaving = true)
+
+        viewModelScope.launch {
+            try {
+                val currentUser = repository.getCurrentUser()
+                val defaultStore = currentUser?.storeName.orEmpty()
+                val savedDates = mutableListOf<LocalDate>()
+                var totalSavedShifts = 0
+
+                for (page in session.pages) {
+                    val targetDate = page.selectedDate ?: continue
+                    val finalPhoto = SchedulePhotoStorage.promoteStagedPhotoToDate(
+                        context = appContext,
+                        stagedFile = page.stagedImageFile,
+                        date = targetDate
+                    )
+
+                    val storeName = page.parsedResult.storeName.ifBlank { defaultStore }
+                    val version = page.parsedResult.scheduleVersion.coerceAtLeast(1)
+
+                    val validRows = page.parsedResult.rows.filter { row ->
+                        row.legajo.isNotBlank() && (
+                                row.status == ShiftStatus.OFF ||
+                                        (row.startTime != null && row.endTime != null && row.startTime != row.endTime)
+                                )
+                    }
+
+                    val employees = validRows.map { row ->
+                        EmployeeProfile(
+                            legajo = row.legajo.trim().uppercase(spanishLocale),
+                            fullName = row.fullName.trim().uppercase(spanishLocale),
+                            storeName = storeName,
+                            isCurrentUser = false
+                        )
+                    }
+
+                    val shifts = validRows.mapIndexed { index, row ->
+                        WorkShift(
+                            date = targetDate,
+                            employeeLegajo = row.legajo.trim().uppercase(spanishLocale),
+                            status = row.status,
+                            startTime = if (row.status == ShiftStatus.WORKING) row.startTime else null,
+                            endTime = if (row.status == ShiftStatus.WORKING) row.endTime else null,
+                            storeName = storeName.ifBlank { null },
+                            scheduleVersion = version,
+                            displayOrder = index
+                        )
+                    }
+
+                    val meta = DailyScheduleMeta(
+                        date = targetDate,
+                        storeName = storeName,
+                        scheduleVersion = version,
+                        imageFilePath = finalPhoto.absolutePath,
+                        expectedAssignments = page.parsedResult.expectedAssignments,
+                        expectedTotalHours = page.parsedResult.expectedTotalHours?.toInt()
+                    )
+
+                    repository.saveTeamSchedule(
+                        employees = employees,
+                        shifts = shifts,
+                        meta = meta,
+                        recordHistoryForCurrentUser = true
+                    )
+
+                    savedDates.add(targetDate)
+                    totalSavedShifts += shifts.size
+                }
+
+                // Verificar regla legal de descanso (< 12h) para el usuario actual
+                if (currentUser != null) {
+                    val myShifts = repository.getAllShiftsForEmployee(currentUser.legajo)
+                    val today = LocalDate.now()
+                    val upcomingViolations = RestPeriodChecker.findViolations(myShifts)
+                        .filter { !it.nextShift.date.isBefore(today) }
+                    if (upcomingViolations.isNotEmpty()) {
+                        ShiftNotificationHelper.showRestWarningNotification(appContext, upcomingViolations)
+                    }
+                }
+
+                reviewSession.value = null
+
+                if (savedDates.isNotEmpty()) {
+                    val destinationDate = savedDates.first()
+                    selectedDate.value = destinationDate
+                    feedbackMessage.value = if (savedDates.size == 1) {
+                        "Gráfica cargada en ${destinationDate.format(shortDateFormatter)} ($totalSavedShifts horarios)."
+                    } else {
+                        "Se guardaron ${savedDates.size} gráficas ($totalSavedShifts horarios) en sus fechas correspondientes."
+                    }
+                }
+            } catch (error: Exception) {
+                reviewSession.value = reviewSession.value?.copy(isSaving = false)
+                feedbackMessage.value = "Error al guardar la gráfica: ${error.localizedMessage ?: "error desconocido"}"
+            }
+        }
+    }
+
+    fun deleteOriginalImageForSelectedDate() {
+        val current = uiState.value
+        val file = current.availableImageFile
+        viewModelScope.launch {
+            SchedulePhotoStorage.deleteFileSafely(file)
+            repository.clearDailyMetaImage(current.selectedDate)
+            feedbackMessage.value = "Foto eliminada."
+        }
+    }
+
+    fun deleteTeamScheduleForSelectedDate() {
+        val current = uiState.value
+        val file = current.availableImageFile
+        viewModelScope.launch {
+            SchedulePhotoStorage.deleteFileSafely(file)
+            repository.deleteTeamScheduleForDate(current.selectedDate)
+            feedbackMessage.value = "Gráfica del día eliminada."
+        }
+    }
+
+    private fun updatePage(
+        pageIndex: Int,
+        transform: (PendingScannedPage) -> PendingScannedPage
+    ) {
+        val session = reviewSession.value ?: return
+        if (pageIndex !in session.pages.indices) return
+        val updatedPages = session.pages.toMutableList()
+        updatedPages[pageIndex] = transform(updatedPages[pageIndex])
+        reviewSession.value = session.copy(pages = updatedPages)
+    }
+
+    override fun onCleared() {
+        reviewSession.value?.pages?.forEach {
+            SchedulePhotoStorage.deleteFileSafely(it.stagedImageFile)
+        }
+        super.onCleared()
+    }
+
+    companion object {
+        fun factory(
+            repository: ScheduleRepository,
+            recognizer: ScheduleImageRecognizer
+        ): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return TeamViewModel(repository, recognizer) as T
+                }
+            }
+    }
+}
