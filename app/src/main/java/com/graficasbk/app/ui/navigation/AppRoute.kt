@@ -35,4 +35,9 @@ sealed interface AppRoute {
 
     @Serializable
     data object Tutorials : AppRoute
+
+    @Serializable
+    data object SavedSchedules : AppRoute
+
+
 }

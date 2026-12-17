@@ -6,17 +6,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class TutorialTab(val label: String, val description: String) {
-    HOME("Inicio", "Botón +, Notificaciones y Menú"),
-    CALENDAR("Calendario", "Tarjeta de editar horario"),
-    TEAM("Equipo", "Escanear y Foto Planilla de Horas"),
-    STATS("Datos", "Compartir y Guardar Datos")
+    HOME("Inicio", "Botón + Cargar, Alertas y Menú"),
+    CALENDAR("Mi Calendario", "Opciones del día"),
+    TEAM("Equipo", "Opciones de la planilla"),
+    STATS("Datos", "Compartir y respaldar datos")
 }
 
 enum class TutorialTip(val tab: TutorialTab) {
     HOME_FAB_HINT(TutorialTab.HOME),
     HOME_FAB_MENU(TutorialTab.HOME),
     HOME_NOTIFICATIONS(TutorialTab.HOME),
-    HOME_MENU_FRIES(TutorialTab.HOME),
     CALENDAR_EDIT_CARD(TutorialTab.CALENDAR),
     TEAM_SCAN_AND_PHOTO(TutorialTab.TEAM),
     STATS_BACKUP_CARD(TutorialTab.STATS)
@@ -43,6 +42,12 @@ class OnboardingPreferences(context: Context) {
         val key = buildKey(legajo, tip) ?: return
         val updated = _dismissedKeys.value + key
         saveSet(updated)
+    }
+
+    fun dismissTips(legajo: String, tips: List<TutorialTip>) {
+        val keys = tips.mapNotNull { buildKey(legajo, it) }.toSet()
+        if (keys.isEmpty()) return
+        saveSet(_dismissedKeys.value + keys)
     }
 
     fun setTabTutorialsEnabled(legajo: String, tab: TutorialTab, enabled: Boolean) {

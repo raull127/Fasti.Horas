@@ -20,6 +20,17 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.graficasbk.app.data.storage.SchedulePhotoStorage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import java.io.File
+
+data class SavedScheduleDay(
+    val date: LocalDate,
+    val imageFilePath: String?,
+    val hasPhoto: Boolean
+)
 
 class ScheduleRepository(
     private val database: AppDatabase
@@ -416,6 +427,70 @@ class ScheduleRepository(
             }
             workShiftDao.deleteAllShiftsByDate(dateIso)
             dailyMetaDao.deleteMetaByDate(dateIso)
+        }
+    }
+
+    fun observeSavedScheduleDays(): Flow<List<SavedScheduleDay>> {
+        return combine(
+            workShiftDao.observeDatesWithShifts(),
+            dailyMetaDao.observeAllMetas()
+        ) { shiftDateIsos, metaEntities ->
+            val metasByDate = metaEntities.associateBy { it.dateIso }
+            val allDateIsos = (shiftDateIsos + metaEntities.map { it.dateIso }).distinct()
+
+            allDateIsos
+                .mapNotNull { iso -> runCatching { LocalDate.parse(iso) }.getOrNull() }
+                .sortedDescending()
+                .map { date ->
+                    val path = metasByDate[date.toString()]?.imageFilePath?.takeIf { it.isNotBlank() }
+                    val fileExists = path?.let {
+                        val file = File(it)
+                        file.exists() && file.length() > 0L
+                    } == true
+                    SavedScheduleDay(
+                        date = date,
+                        imageFilePath = if (fileExists) path else null,
+                        hasPhoto = fileExists
+                    )
+                }
+        }.flowOn(Dispatchers.IO)
+    }
+
+    suspend fun deleteTeamSchedulesForDates(
+        dates: Collection<LocalDate>,
+        recordHistoryForCurrentUser: Boolean = true
+    ) {
+        if (dates.isEmpty()) return
+        val filesToDelete = mutableListOf<File>()
+        database.withTransaction {
+            val currentUser = employeeDao.getCurrentUser()
+            for (date in dates) {
+                val dateIso = date.toString()
+                val meta = dailyMetaDao.getMetaByDate(dateIso)
+                meta?.imageFilePath?.takeIf { it.isNotBlank() }?.let { path ->
+                    filesToDelete.add(File(path))
+                }
+                if (recordHistoryForCurrentUser && currentUser != null) {
+                    val existing = workShiftDao.getShift(currentUser.legajo, dateIso)?.toDomain()
+                    if (existing != null) {
+                        modificationLogDao.insertLog(
+                            ModificationLogEntity(
+                                timestampMillis = System.currentTimeMillis(),
+                                shiftDateIso = dateIso,
+                                employeeLegajo = currentUser.legajo,
+                                previousSummary = ShiftHoursCalculator.formatShiftSummary(existing),
+                                newSummary = "Eliminado",
+                                scheduleVersion = existing.scheduleVersion
+                            )
+                        )
+                    }
+                }
+                workShiftDao.deleteAllShiftsByDate(dateIso)
+                dailyMetaDao.deleteMetaByDate(dateIso)
+            }
+        }
+        withContext(Dispatchers.IO) {
+            filesToDelete.forEach { SchedulePhotoStorage.deleteFileSafely(it) }
         }
     }
 

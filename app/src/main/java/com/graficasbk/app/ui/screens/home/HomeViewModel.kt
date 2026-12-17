@@ -27,9 +27,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import com.graficasbk.app.domain.calculator.ShiftDurationAlert
+
+
+data class HomeWeekDayItem(
+    val date: LocalDate,
+    val shortDayLabel: String,
+    val shift: WorkShift?,
+    val isToday: Boolean
+)
 
 data class HomeUiState(
     val isLoading: Boolean = true,
@@ -38,9 +48,15 @@ data class HomeUiState(
     val weekTitle: String = "Esta semana",
     val weekRangeLabel: String = "",
     val weeklySummary: PeriodSummary = PeriodSummary(0L, 0, 0),
+    val weekDays: List<HomeWeekDayItem> = emptyList(),
+    val previousWeekLastDay: HomeWeekDayItem? = null,
+    val nextWeekFirstDay: HomeWeekDayItem? = null,
+    val currentFortnightMinutes: Long = 0L,
+    val currentMonthMinutes: Long = 0L,
     val todayShift: WorkShift? = null,
     val nextUpcomingShift: WorkShift? = null,
     val upcomingRestViolations: List<RestPeriodViolation> = emptyList(),
+    val upcomingDurationAlerts: List<ShiftDurationAlert> = emptyList(),
     val notificationSettings: NotificationSettings = NotificationSettings(),
     val feedbackMessage: String? = null
 ) {
@@ -49,6 +65,9 @@ data class HomeUiState(
 
     val canGoNextWeek: Boolean
         get() = weekOffset < HomeViewModel.MAX_WEEK_OFFSET
+
+    val totalAlertCount: Int
+        get() = upcomingRestViolations.size + upcomingDurationAlerts.size
 }
 
 class HomeViewModel(
@@ -58,6 +77,7 @@ class HomeViewModel(
 
     private val spanishLocale = Locale.forLanguageTag("es-AR")
     private val shortDateFormatter = DateTimeFormatter.ofPattern("d MMM", spanishLocale)
+    private val weekDayLabels = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
     private val weekOffset = MutableStateFlow(0)
     private val feedbackMessageState = MutableStateFlow<String?>(null)
 
@@ -86,12 +106,48 @@ class HomeViewModel(
                         else -> if (offset > 1) "En $offset semanas" else "Hace ${-offset} semanas"
                     }
 
+                    val shiftsByDate = shifts.associateBy { it.date }
+                    val weekDays = (0L..6L).map { dayIndex ->
+                        val date = monday.plusDays(dayIndex)
+                        HomeWeekDayItem(
+                            date = date,
+                            shortDayLabel = weekDayLabels[dayIndex.toInt()],
+                            shift = shiftsByDate[date],
+                            isToday = date == today
+                        )
+                    }
+
+                    val prevSundayDate = monday.minusDays(1)
+                    val previousWeekLastDay = HomeWeekDayItem(
+                        date = prevSundayDate,
+                        shortDayLabel = weekDayLabels[6],
+                        shift = shiftsByDate[prevSundayDate],
+                        isToday = prevSundayDate == today
+                    )
+
+                    val nextMondayDate = sunday.plusDays(1)
+                    val nextWeekFirstDay = HomeWeekDayItem(
+                        date = nextMondayDate,
+                        shortDayLabel = weekDayLabels[0],
+                        shift = shiftsByDate[nextMondayDate],
+                        isToday = nextMondayDate == today
+                    )
+
                     val weeklySummary = ShiftHoursCalculator.summarizeWeek(shifts, referenceDate)
-                    val todayShift = shifts.firstOrNull { it.date == today }
+                    val currentMonth = YearMonth.from(today)
+                    val currentMonthSummary = ShiftHoursCalculator.summarizeMonth(shifts, currentMonth)
+                    val currentFortnightSummary = if (today.dayOfMonth <= 15) {
+                        ShiftHoursCalculator.summarizeFirstFortnight(shifts, currentMonth)
+                    } else {
+                        ShiftHoursCalculator.summarizeSecondFortnight(shifts, currentMonth)
+                    }
+
+                    val todayShift = shiftsByDate[today]
                     val nextUpcoming = shifts
                         .filter { it.date.isAfter(today) && it.status == ShiftStatus.WORKING }
                         .minByOrNull { it.date }
                     val upcomingViolations = RestPeriodChecker.findUpcomingViolations(shifts, today)
+                    val upcomingDurationAlerts = RestPeriodChecker.findUpcomingDurationAlerts(shifts, today)
 
                     HomeUiState(
                         isLoading = false,
@@ -100,9 +156,15 @@ class HomeViewModel(
                         weekTitle = title,
                         weekRangeLabel = weekLabel,
                         weeklySummary = weeklySummary,
+                        weekDays = weekDays,
+                        previousWeekLastDay = previousWeekLastDay,
+                        nextWeekFirstDay = nextWeekFirstDay,
+                        currentFortnightMinutes = currentFortnightSummary.totalMinutes,
+                        currentMonthMinutes = currentMonthSummary.totalMinutes,
                         todayShift = todayShift,
                         nextUpcomingShift = nextUpcoming,
                         upcomingRestViolations = upcomingViolations,
+                        upcomingDurationAlerts = upcomingDurationAlerts,
                         notificationSettings = notifSettings,
                         feedbackMessage = feedback
                     )

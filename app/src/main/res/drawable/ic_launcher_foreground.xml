@@ -1,88 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Anillas superiores del calendario -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M41,24 A2.2,2.2 0 0,1 43.2,26.2 L43.2,32.5 L38.8,32.5 L38.8,26.2 A2.2,2.2 0 0,1 41,24 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M65,24 A2.2,2.2 0 0,1 67.2,26.2 L67.2,32.5 L62.8,32.5 L62.8,26.2 A2.2,2.2 0 0,1 65,24 Z" />
-
-    <!-- Cabecera sólida del calendario -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,30 L72,30 A6,6 0 0,1 78,36 L78,42 L28,42 L28,36 A6,6 0 0,1 34,30 Z" />
-
-    <!-- Orificios sutiles en la cabecera -->
-    <path
-        android:fillColor="#B84B0E"
-        android:pathData="M41,34.3 A1.8,1.8 0 1,0 41,37.9 A1.8,1.8 0 1,0 41,34.3 Z" />
-    <path
-        android:fillColor="#B84B0E"
-        android:pathData="M65,34.3 A1.8,1.8 0 1,0 65,37.9 A1.8,1.8 0 1,0 65,34.3 Z" />
-
-    <!-- Marco exterior del calendario -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3.8"
-        android:strokeLineJoin="round"
-        android:pathData="M34,30 L72,30 A6,6 0 0,1 78,36 L78,72 A6,6 0 0,1 72,78 L34,78 A6,6 0 0,1 28,72 L28,36 A6,6 0 0,1 34,30 Z" />
-
-    <!-- Cuadrícula minimalista de días (zona superior izquierda) -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M35.5,48.5 L40.5,48.5 A1.2,1.2 0 0,1 41.7,49.7 L41.7,52.3 A1.2,1.2 0 0,1 40.5,53.5 L35.5,53.5 A1.2,1.2 0 0,1 34.3,52.3 L34.3,49.7 A1.2,1.2 0 0,1 35.5,48.5 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M46.5,48.5 L51.5,48.5 A1.2,1.2 0 0,1 52.7,49.7 L52.7,52.3 A1.2,1.2 0 0,1 51.5,53.5 L46.5,53.5 A1.2,1.2 0 0,1 45.3,52.3 L45.3,49.7 A1.2,1.2 0 0,1 46.5,48.5 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M35.5,58.5 L40.5,58.5 A1.2,1.2 0 0,1 41.7,59.7 L41.7,62.3 A1.2,1.2 0 0,1 40.5,63.5 L35.5,63.5 A1.2,1.2 0 0,1 34.3,62.3 L34.3,59.7 A1.2,1.2 0 0,1 35.5,58.5 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M35.5,68.5 L40.5,68.5 A1.2,1.2 0 0,1 41.7,69.7 L41.7,72.3 A1.2,1.2 0 0,1 40.5,73.5 L35.5,73.5 A1.2,1.2 0 0,1 34.3,72.3 L34.3,69.7 A1.2,1.2 0 0,1 35.5,68.5 Z" />
-
-    <!-- Pequeña pala estilizada cruzada en diagonal sobre el calendario -->
     <group
-        android:pivotX="55"
-        android:pivotY="58"
-        android:rotation="42">
+        android:translateX="3.75"
+        android:translateY="0.5">
 
-        <!-- Halo de separación (#B84B0E) para que la pala destaque limpia sobre el calendario -->
-        <path
-            android:fillColor="#B84B0E"
-            android:strokeColor="#B84B0E"
-            android:strokeWidth="5.2"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M52,37 L62,37 M57,37 L57,57 M49.5,57 L64.5,57 L64.5,65.5 C64.5,71.2 61,75.2 57,77.2 C53,75.2 49.5,71.2 49.5,65.5 Z" />
-
-        <!-- Empuñadura superior y mango de la pala -->
-        <path
-            android:fillColor="#00000000"
-            android:strokeColor="#FFFFFF"
-            android:strokeWidth="3.4"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M52,37 L62,37 M57,37 L57,57" />
-
-        <!-- Hoja de la pala -->
+        <!-- Aros superiores esbeltos del calendario -->
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M49.5,56.5 L64.5,56.5 L64.5,65.5 C64.5,71.2 61,75.2 57,77.2 C53,75.2 49.5,71.2 49.5,65.5 Z" />
+            android:pathData="M42.2,31.2 C43.05,31.2 43.7,31.85 43.7,32.7 V37.6 C43.7,38.45 43.05,39.1 42.2,39.1 C41.35,39.1 40.7,38.45 40.7,37.6 V32.7 C40.7,31.85 41.35,31.2 42.2,31.2 Z" />
 
-        <!-- Detalle minimalista central en la hoja -->
         <path
-            android:fillColor="#00000000"
-            android:strokeColor="#B84B0E"
-            android:strokeWidth="2.0"
-            android:strokeLineCap="round"
-            android:pathData="M57,60.5 L57,67.5" />
-    </group>
+            android:fillColor="#FFFFFF"
+            android:pathData="M58.2,31.2 C59.05,31.2 59.7,31.85 59.7,32.7 V37.6 C59.7,38.45 59.05,39.1 58.2,39.1 C57.35,39.1 56.7,38.45 56.7,37.6 V32.7 C56.7,31.85 57.35,31.2 58.2,31.2 Z" />
 
+        <!-- Encabezado del calendario + borde izquierdo + base izquierda -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M37.6,34.8 H39.4 V37.6 C39.4,39.15 40.65,40.4 42.2,40.4 C43.75,40.4 45.0,39.15 45.0,37.6 V34.8 H55.4 V37.6 C55.4,39.15 56.65,40.4 58.2,40.4 C59.75,40.4 61.0,39.15 61.0,37.6 V34.8 H63.0 C65.1,34.8 66.9,35.9 67.8,37.6 C67.6,38.9 66.8,40.1 65.8,41.2 L62.3,45.0 H34.8 V67.2 C34.8,68.75 36.05,70.0 37.6,70.0 H42.2 C42.4,71.0 42.8,72.0 43.3,72.8 H37.6 C34.5,72.8 32.0,70.3 32.0,67.2 V40.4 C32.0,37.3 34.5,34.8 37.6,34.8 Z" />
+
+        <!-- Borde derecho y base derecha del calendario (debajo del mango) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M68.5,47.6 V67.2 C68.5,70.3 66.0,72.8 62.9,72.8 H53.2 C54.5,72.0 55.6,71.1 56.5,70.0 H62.9 C64.45,70.0 65.7,68.75 65.7,67.2 V50.7 L68.5,47.6 Z" />
+
+        <!-- Celda destacada en terracota (Fila 1, Col 1) -->
+        <path
+            android:fillColor="#DC743E"
+            android:pathData="M39.5,48.2 H41.5 C42.77,48.2 43.8,49.23 43.8,50.5 C43.8,51.77 42.77,52.8 41.5,52.8 H39.5 C38.23,52.8 37.2,51.77 37.2,50.5 C37.2,49.23 38.23,48.2 39.5,48.2 Z" />
+
+        <!-- Fila 1, Col 2 -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M47.2,48.2 H50.0 C50.55,48.2 51.0,48.65 51.0,49.2 V51.8 C51.0,52.35 50.55,52.8 50.0,52.8 H47.2 C46.65,52.8 46.2,52.35 46.2,51.8 V49.2 C46.2,48.65 46.65,48.2 47.2,48.2 Z" />
+
+        <!-- Fila 1, Col 3 (recortada en diagonal por el paso del mango) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54.6,48.2 H57.4 C57.95,48.2 58.4,48.65 58.4,49.2 V50.4 L56.2,52.8 H54.6 C54.05,52.8 53.6,52.35 53.6,51.8 V49.2 C53.6,48.65 54.05,48.2 54.6,48.2 Z" />
+
+        <!-- Fila 2, Col 1 -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M38.8,55.2 H41.6 C42.15,55.2 42.6,55.65 42.6,56.2 V58.8 C42.6,59.35 42.15,59.8 41.6,59.8 H38.8 C38.25,59.8 37.8,59.35 37.8,58.8 V56.2 C37.8,55.65 38.25,55.2 38.8,55.2 Z" />
+
+        <!-- Fila 2, Col 2 (pequeño asomo detrás del hombro izquierdo de la pala) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M47.2,55.2 H48.2 L46.2,57.5 V56.2 C46.2,55.65 46.65,55.2 47.2,55.2 Z" />
+
+        <!-- Fila 3, Col 1 -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M38.8,62.2 H41.6 C42.15,62.2 42.6,62.65 42.6,63.2 V65.8 C42.6,66.35 42.15,66.8 41.6,66.8 H38.8 C38.25,66.8 37.8,66.35 37.8,65.8 V63.2 C37.8,62.65 38.25,62.2 38.8,62.2 Z" />
+
+        <!-- Hoja de la pala con su nervio/ranura central -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M50.4,55.1 L53.4,57.8 L56.1,54.8 L58.4,56.9 L55.7,59.9 L59.4,63.3 C57.3,67.6 53.3,71.4 47.9,72.4 C46.0,72.7 44.8,72.5 44.3,72.0 C43.8,71.5 43.7,70.2 44.0,68.3 C44.9,62.8 47.3,58.3 50.4,55.1 Z M49.9,64.4 L54.6,58.2 L55.6,59.1 Z" />
+
+        <!-- Mango y empuñadura curva en "D" -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M57.1,53.8 L67.6,42.0 C67.7,39.2 68.5,36.8 70.1,35.1 C70.7,34.5 71.7,34.5 72.3,35.0 L76.7,39.0 C77.3,39.5 77.4,40.5 76.8,41.2 C75.2,43.0 72.8,44.0 70.0,44.2 L59.4,55.9 Z M70.1,41.9 C71.9,41.8 73.5,41.3 74.5,40.4 L71.2,37.4 C70.4,38.6 70.0,40.2 70.1,41.9 Z" />
+    </group>
 </vector>

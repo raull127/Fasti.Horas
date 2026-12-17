@@ -16,9 +16,22 @@ data class RestPeriodViolation(
         get() = restMinutes < 0L
 }
 
+enum class ShiftDurationAlertType {
+    OVER_MAX_HOURS,
+    UNDER_MIN_HOURS
+}
+
+data class ShiftDurationAlert(
+    val shift: WorkShift,
+    val durationMinutes: Long,
+    val type: ShiftDurationAlertType
+)
+
 object RestPeriodChecker {
 
     const val MIN_LEGAL_REST_MINUTES: Long = 12L * 60L // 12 horas por ley
+    const val MAX_SHIFT_DURATION_MINUTES: Long = 12L * 60L // Máximo 12 horas por jornada
+    const val MIN_SHIFT_DURATION_MINUTES: Long = 4L * 60L // Mínimo 4 horas por jornada
 
     fun shiftStartDateTime(shift: WorkShift): LocalDateTime? {
         if (shift.status != ShiftStatus.WORKING) return null
@@ -35,7 +48,7 @@ object RestPeriodChecker {
     }
 
     /**
-     * Analiza todos los turnos laborales ordenados cronológicamente y devuelve
+     * Analiza todos los horarios laborales ordenados cronológicamente y devuelve
      * aquellos pares consecutivos donde el descanso entre la salida del primero
      * y la entrada del siguiente sea menor a 12 horas (720 minutos).
      */
@@ -75,8 +88,7 @@ object RestPeriodChecker {
     }
 
     /**
-     * Devuelve solo alertas vigentes o futuras (cuyo segundo turno es hoy o más adelante),
-     * ideal para el indicador de la campanita y las notificaciones activas.
+     * Devuelve solo alertas de descanso vigentes o futuras (cuyo segundo horario es hoy o más adelante).
      */
     fun findUpcomingViolations(
         shifts: List<WorkShift>,
@@ -85,5 +97,48 @@ object RestPeriodChecker {
     ): List<RestPeriodViolation> {
         return findViolations(shifts, minRestMinutes)
             .filter { !it.nextShift.date.isBefore(fromDate) }
+    }
+
+    /**
+     * Detecta jornadas laborales que duren estrictamente más de 12 horas (> 720 min)
+     * o estrictamente menos de 4 horas (< 240 min).
+     */
+    fun findDurationAlerts(shifts: List<WorkShift>): List<ShiftDurationAlert> {
+        return shifts
+            .asSequence()
+            .filter {
+                it.status == ShiftStatus.WORKING &&
+                        it.startTime != null &&
+                        it.endTime != null
+            }
+            .sortedWith(compareBy({ it.date }, { it.startTime }))
+            .mapNotNull { shift ->
+                val minutes = ShiftHoursCalculator.calculateShiftMinutes(shift)
+                when {
+                    minutes > MAX_SHIFT_DURATION_MINUTES -> ShiftDurationAlert(
+                        shift = shift,
+                        durationMinutes = minutes,
+                        type = ShiftDurationAlertType.OVER_MAX_HOURS
+                    )
+                    minutes in 1L until MIN_SHIFT_DURATION_MINUTES -> ShiftDurationAlert(
+                        shift = shift,
+                        durationMinutes = minutes,
+                        type = ShiftDurationAlertType.UNDER_MIN_HOURS
+                    )
+                    else -> null
+                }
+            }
+            .toList()
+    }
+
+    /**
+     * Devuelve solo alertas de duración vigentes o futuras (hoy o más adelante).
+     */
+    fun findUpcomingDurationAlerts(
+        shifts: List<WorkShift>,
+        fromDate: LocalDate = LocalDate.now()
+    ): List<ShiftDurationAlert> {
+        return findDurationAlerts(shifts)
+            .filter { !it.shift.date.isBefore(fromDate) }
     }
 }

@@ -18,9 +18,17 @@ class ThemePreferences(context: Context) {
     private val _themeMode = MutableStateFlow(readThemeMode())
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
 
+    private val _glowEnabled = MutableStateFlow(readGlowEnabled())
+    val glowEnabled: StateFlow<Boolean> = _glowEnabled.asStateFlow()
+
     fun setThemeMode(mode: AppThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
         _themeMode.value = mode
+    }
+
+    fun setGlowEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GLOW_ENABLED, enabled).apply()
+        _glowEnabled.value = enabled
     }
 
     private fun readThemeMode(): AppThemeMode {
@@ -29,8 +37,12 @@ class ThemePreferences(context: Context) {
             .getOrDefault(AppThemeMode.SYSTEM)
     }
 
+    private fun readGlowEnabled(): Boolean =
+        prefs.getBoolean(KEY_GLOW_ENABLED, true)
+
     companion object {
         private const val PREFS_NAME = "graficasbk_theme_prefs"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_GLOW_ENABLED = "atmospheric_glow_enabled"
     }
 }

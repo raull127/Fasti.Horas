@@ -12,20 +12,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.NightsStay
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -38,9 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -60,20 +61,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
 import com.graficasbk.app.domain.model.ShiftStatus
+import com.graficasbk.app.notifications.ShiftNotificationHelper
+import com.graficasbk.app.ui.components.AtmosphericGlowBox
+import com.graficasbk.app.ui.components.GlowIntensity
+import com.graficasbk.app.ui.components.GlowOrigin
+import com.graficasbk.app.ui.theme.FastiMonoStyles
+import com.graficasbk.app.ui.theme.FastiTheme
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import androidx.compose.ui.platform.LocalContext
-import com.graficasbk.app.notifications.ShiftNotificationHelper
 
 private enum class EditingTimeTarget {
     START, END
@@ -98,11 +105,18 @@ fun ShiftEntryScreen(
     val fullDateFormatter = remember { DateTimeFormatter.ofPattern("EEEE d 'de' MMM, yyyy", spanishLocale) }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    AtmosphericGlowBox(
+        origin = GlowOrigin.TOP_CENTER,
+        intensity = GlowIntensity.SUBTLE,
+        modifier = Modifier.fillMaxSize()
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
                 title = {
-                    Text(if (uiState.existingShiftFound) "Editar horario" else "Cargar horario")
+                    Text(
+                        text = if (uiState.existingShiftFound) "Editar horario" else "Cargar horario",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
@@ -124,7 +138,7 @@ fun ShiftEntryScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = Color.Transparent
                 ),
                 windowInsets = WindowInsets(0, 0, 0, 0)
             )
@@ -164,18 +178,20 @@ fun ShiftEntryScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         // 1. Selector de fecha
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                    .padding(horizontal = 6.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -197,7 +213,8 @@ fun ShiftEntryScreen(
                                         Icon(
                                             imageVector = Icons.Outlined.CalendarToday,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
@@ -208,7 +225,7 @@ fun ShiftEntryScreen(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = if (uiState.existingShiftFound) {
                                             "Horario guardado · Tocar para cambiar fecha"
@@ -233,29 +250,17 @@ fun ShiftEntryScreen(
                             }
                         }
 
-                        // 2. Estado del día: Trabaja (Si) vs Franco (Off)
+                        // 2. Estado del día: Trabaja (Sí) vs Franco (Off)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = "Estado del día",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                SegmentedButton(
-                                    selected = uiState.status == ShiftStatus.WORKING,
-                                    onClick = { viewModel.selectStatus(ShiftStatus.WORKING) },
-                                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                                ) {
-                                    Text("Trabaja (Si)")
-                                }
-                                SegmentedButton(
-                                    selected = uiState.status == ShiftStatus.OFF,
-                                    onClick = { viewModel.selectStatus(ShiftStatus.OFF) },
-                                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                                ) {
-                                    Text("Franco (Off)")
-                                }
-                            }
+                            FastiStatusSegmentedSelector(
+                                selectedStatus = uiState.status,
+                                onSelectStatus = { viewModel.selectStatus(it) }
+                            )
                         }
 
                         // 3. Horarios de Entrada y Salida (solo si Trabaja)
@@ -278,45 +283,77 @@ fun ShiftEntryScreen(
                                 )
                             }
 
-                            // Previsualización en vivo de horas calculadas
+                            // Banda destacada de Duración calculada
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
+                                shape = RoundedCornerShape(14.dp),
                                 color = if (uiState.isTimeRangeValid) {
-                                    MaterialTheme.colorScheme.primaryContainer
+                                    FastiTheme.colors.workedContainer
                                 } else {
-                                    MaterialTheme.colorScheme.errorContainer
-                                }
+                                    FastiTheme.colors.dangerContainer
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (uiState.isTimeRangeValid) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
+                                    } else {
+                                        FastiTheme.colors.onDangerContainer.copy(alpha = 0.50f)
+                                    }
+                                )
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     if (!uiState.isTimeRangeValid) {
                                         Text(
                                             text = "La hora de entrada y salida no pueden ser iguales.",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                            color = FastiTheme.colors.onDangerContainer
                                         )
                                     } else {
-                                        Text(
-                                            text = "Duración calculada: ${ShiftHoursCalculator.formatDuration(uiState.calculatedMinutes)}",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Schedule,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Text(
+                                                    text = "Duración calculada",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                            Text(
+                                                text = ShiftHoursCalculator.formatDuration(uiState.calculatedMinutes),
+                                                style = FastiMonoStyles.medium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
                                         if (uiState.isOvernightShift) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(
                                                     imageVector = Icons.Outlined.NightsStay,
                                                     contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.primary
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
                                                     text = "Horario nocturno · cruza medianoche (suma a este día)",
-                                                    style = MaterialTheme.typography.labelMedium,
+                                                    style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                                 )
                                             }
@@ -326,23 +363,25 @@ fun ShiftEntryScreen(
                             }
                         }
 
-                        // 4. Versión de gráfica (opcional, como en la hoja impresa)
+                        // 4. Versión de planilla
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Versión de gráfica",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
+                                        text = "Versión de planilla",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         text = "Por si el local reimprimió cambios",
@@ -359,9 +398,9 @@ fun ShiftEntryScreen(
                                     }
                                     Text(
                                         text = "v${uiState.scheduleVersion}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                        style = FastiMonoStyles.medium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
                                     )
                                     IconButton(onClick = { viewModel.incrementVersion() }) {
                                         Icon(Icons.Filled.Add, contentDescription = "Aumentar versión")
@@ -376,24 +415,33 @@ fun ShiftEntryScreen(
                         // 5. Botones de guardado
                         Button(
                             onClick = {
-                                viewModel.saveShift(advanceToNextDay = false) { _, violations ->
+                                viewModel.saveShift(advanceToNextDay = false) { _, violations, durationAlerts ->
                                     if (violations.isNotEmpty()) {
                                         ShiftNotificationHelper.showRestWarningNotification(context, violations)
+                                    }
+                                    if (durationAlerts.isNotEmpty()) {
+                                        ShiftNotificationHelper.showDurationWarningNotification(context, durationAlerts)
                                     }
                                     onNavigateBack()
                                 }
                             },
                             enabled = uiState.canSave,
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
                         ) {
-                            Text("Guardar y volver")
+                            Text("Guardar y volver", fontWeight = FontWeight.SemiBold)
                         }
 
                         OutlinedButton(
                             onClick = {
-                                viewModel.saveShift(advanceToNextDay = true) { message, violations ->
+                                viewModel.saveShift(advanceToNextDay = true) { message, violations, durationAlerts ->
                                     if (violations.isNotEmpty()) {
                                         ShiftNotificationHelper.showRestWarningNotification(context, violations)
+                                    }
+                                    if (durationAlerts.isNotEmpty()) {
+                                        ShiftNotificationHelper.showDurationWarningNotification(context, durationAlerts)
                                     }
                                     coroutineScope.launch {
                                         snackbarHostState.showSnackbar(message)
@@ -401,12 +449,20 @@ fun ShiftEntryScreen(
                                 }
                             },
                             enabled = uiState.canSave,
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
                         ) {
-                            Text("Guardar y cargar día siguiente")
+                            Text(
+                                text = "Guardar y cargar día siguiente",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
 
-                        Spacer(modifier = Modifier.height(48.dp))
+                        Spacer(modifier = Modifier.height(36.dp))
                     }
                 }
             }
@@ -479,8 +535,10 @@ fun ShiftEntryScreen(
     if (showDeleteConfirmation) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmation = false },
-            title = { Text("Eliminar turno") },
-            text = { Text("¿Querés eliminar el horario cargado para este día? El cambio quedará registrado en tu historial.") },
+            title = { Text("Eliminar horario") },
+            text = {
+                Text("¿Querés eliminar el horario cargado para este día? El cambio quedará registrado en tu historial.")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -505,6 +563,88 @@ fun ShiftEntryScreen(
 }
 
 @Composable
+private fun FastiStatusSegmentedSelector(
+    selectedStatus: ShiftStatus,
+    onSelectStatus: (ShiftStatus) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(999.dp),
+        color = FastiTheme.colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            StatusPillOption(
+                label = "Trabaja (Sí)",
+                selected = selectedStatus == ShiftStatus.WORKING,
+                onClick = { onSelectStatus(ShiftStatus.WORKING) },
+                modifier = Modifier.weight(1f)
+            )
+            StatusPillOption(
+                label = "Franco (Off)",
+                selected = selectedStatus == ShiftStatus.OFF,
+                onClick = { onSelectStatus(ShiftStatus.OFF) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusPillOption(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(999.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        border = if (selected) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.70f))
+        } else {
+            null
+        }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 11.dp, horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+    }
+}
+
+@Composable
 private fun TimeSelectorCard(
     label: String,
     formattedTime: String,
@@ -513,13 +653,14 @@ private fun TimeSelectorCard(
 ) {
     Card(
         modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(vertical = 18.dp, horizontal = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -527,11 +668,10 @@ private fun TimeSelectorCard(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = formattedTime,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
+                style = FastiMonoStyles.display,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }

@@ -83,6 +83,9 @@ interface WorkShiftDao {
     @Query("SELECT * FROM work_shifts ORDER BY dateIso ASC, employeeLegajo ASC")
     suspend fun getAllShifts(): List<WorkShiftEntity>
 
+    @Query("SELECT DISTINCT dateIso FROM work_shifts ORDER BY dateIso DESC")
+    fun observeDatesWithShifts(): Flow<List<String>>
+
     @Upsert
     suspend fun upsertShift(shift: WorkShiftEntity)
 
@@ -125,6 +128,9 @@ interface DailyScheduleMetaDao {
 
     @Query("SELECT * FROM daily_schedule_meta ORDER BY dateIso ASC")
     suspend fun getAllMetas(): List<DailyScheduleMetaEntity>
+
+    @Query("SELECT * FROM daily_schedule_meta ORDER BY dateIso DESC")
+    fun observeAllMetas(): Flow<List<DailyScheduleMetaEntity>>
 
     @Upsert
     suspend fun upsertMeta(meta: DailyScheduleMetaEntity)

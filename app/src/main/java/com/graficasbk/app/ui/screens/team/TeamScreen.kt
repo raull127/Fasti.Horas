@@ -10,21 +10,25 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -33,22 +37,24 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -78,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,10 +94,13 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.graficasbk.app.data.preferences.OnboardingPreferences
 import com.graficasbk.app.data.preferences.TutorialTip
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
-import com.graficasbk.app.domain.model.ShiftStatus
 import com.graficasbk.app.domain.model.TeamShiftEntry
+import com.graficasbk.app.ui.components.AtmosphericGlowBox
+import com.graficasbk.app.ui.components.GlowIntensity
+import com.graficasbk.app.ui.components.GlowOrigin
 import com.graficasbk.app.ui.components.TutorialTipCard
-import com.graficasbk.app.ui.theme.ShiftOffAccent
+import com.graficasbk.app.ui.theme.FastiMonoStyles
+import com.graficasbk.app.ui.theme.FastiTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -99,8 +109,11 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.graficasbk.app.ui.components.TutorialBulletItem
 
 private const val MAX_BATCH_SCAN_PAGES = 7
+private val COL_HS_WIDTH = 52.dp
+private val COL_SCHEDULE_WIDTH = 114.dp
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -124,6 +137,7 @@ fun TeamScreen(
 
     val spanishLocale = remember { Locale.forLanguageTag("es-AR") }
     val fullDateFormatter = remember { DateTimeFormatter.ofPattern("EEEE d 'de' MMM, yyyy", spanishLocale) }
+    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val today = remember { LocalDate.now() }
 
     var showDatePicker by remember { mutableStateOf(false) }
@@ -203,285 +217,333 @@ fun TeamScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Zona superior y lista scrolleable
-            Column(
+    AtmosphericGlowBox(
+        origin = GlowOrigin.TOP_RIGHT,
+        intensity = GlowIntensity.PRIMARY,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+                .padding(top = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 1) Encabezado Equipo + Cápsula Hoy + Lápiz (editar planilla) + Papelera roja
+            Row(
                 modifier = Modifier
-                    .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .heightIn(min = 48.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Encabezado
+                Text(
+                    text = "Equipo",
+                    style = MaterialTheme.typography.headlineLarge
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = "Equipo",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (uiState.selectedDate != today) {
-                            TextButton(onClick = { viewModel.goToToday() }) {
-                                Text("Ir a hoy")
-                            }
-                        }
-                        if (uiState.entries.isNotEmpty() || uiState.availableImageFile != null) {
-                            IconButton(onClick = { showDeleteScheduleConfirm = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Delete,
-                                    contentDescription = "Eliminar gráfica del día",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Selector de fecha
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        IconButton(onClick = { viewModel.previousDay() }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Día anterior"
+                    if (uiState.selectedDate != today) {
+                        Surface(
+                            onClick = { viewModel.goToToday() },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                             )
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { showDatePicker = true }
-                                .padding(vertical = 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(
-                                text = uiState.selectedDate
-                                    .format(fullDateFormatter)
-                                    .replaceFirstChar { it.titlecase(spanishLocale) },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center
-                            )
-                            val metaSummary = buildString {
-                                if (uiState.entries.isNotEmpty()) {
-                                    append("${uiState.totalWorkingCount} trabajan · ")
-                                    append(ShiftHoursCalculator.formatDuration(uiState.totalTeamMinutes))
-                                    if (uiState.totalOffCount > 0) {
-                                        append(" · ${uiState.totalOffCount} Off")
-                                    }
-                                } else {
-                                    append("Tocar para elegir fecha")
-                                }
-                            }
-                            Text(
-                                text = metaSummary,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        IconButton(onClick = { viewModel.nextDay() }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Día siguiente"
-                            )
-                        }
-                    }
-                }
-
-                // Contenido principal
-                when {
-                    uiState.isLoading -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
-                        }
-                    }
-
-                    uiState.entries.isEmpty() -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Groups,
+                                    imageVector = Icons.Outlined.Today,
                                     contentDescription = null,
-                                    modifier = Modifier.size(44.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Text(
-                                    text = "Sin gráfica de equipo para este día.",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = "Podés importar un archivo de equipo desde Datos o escanear una o varias gráficas abajo.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
+                                    text = "Hoy",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
                     }
+                    if (uiState.entries.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.openManualEditForSelectedDate() }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = "Editar planilla del día",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (uiState.entries.isNotEmpty() || uiState.availableImageFile != null) {
+                        IconButton(onClick = { showDeleteScheduleConfirm = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = "Eliminar planilla del día",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
 
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            if (uiState.workingEntries.isNotEmpty()) {
-                                item {
-                                    Text(
-                                        text = "Trabajan (${uiState.workingEntries.size})",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
-                                    )
-                                }
-                                items(
-                                    items = uiState.workingEntries,
-                                    key = { "work_${it.employee.legajo}" }
-                                ) { entry ->
-                                    TeamShiftRowCard(
-                                        entry = entry,
-                                        overlapsWithCurrentUser = uiState.overlapsWithCurrentUser(entry.shift)
-                                    )
-                                }
-                            }
+            // 2) Selector de fecha diario
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(onClick = { viewModel.previousDay() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Día anterior"
+                        )
+                    }
 
-                            if (uiState.offEntries.isNotEmpty()) {
-                                item {
-                                    Text(
-                                        text = "Francos / Off (${uiState.offEntries.size})",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showDatePicker = true }
+                            .padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = uiState.selectedDate
+                                .format(fullDateFormatter)
+                                .replaceFirstChar { it.titlecase(spanishLocale) },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                        val metaSummary = buildString {
+                            if (uiState.entries.isNotEmpty()) {
+                                append("${uiState.totalWorkingCount} trabajan · ")
+                                append(ShiftHoursCalculator.formatDuration(uiState.totalTeamMinutes))
+                                if (uiState.totalOffCount > 0) {
+                                    append(" · ${uiState.totalOffCount} Off")
                                 }
-                                items(
-                                    items = uiState.offEntries,
-                                    key = { "off_${it.employee.legajo}" }
-                                ) { entry ->
-                                    TeamShiftRowCard(
-                                        entry = entry,
-                                        overlapsWithCurrentUser = false
-                                    )
+                                if (uiState.totalCoverStoreCount > 0) {
+                                    append(" · ${uiState.totalCoverStoreCount} otra tienda")
                                 }
+                            } else {
+                                append("Tocar para elegir fecha")
                             }
                         }
+                        Text(
+                            text = metaSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    IconButton(onClick = { viewModel.nextDay() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Día siguiente"
+                        )
+                    }
+                }
+            }
+
+            // 3) Chips de acción: Escanear + Planilla Original Foto
+            val hasPhoto = uiState.availableImageFile != null
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = { showCaptureSourceDialog = true },
+                    enabled = !uiState.isProcessingPhoto,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (uiState.isProcessingPhoto) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.CameraAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = "Escanear",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        if (hasPhoto) {
+                            showOriginalImageDialog = true
+                        } else {
+                            viewModel.notifyFeedback("Foto de planilla no disponible")
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasPhoto) FastiTheme.colors.outlineVariant else FastiTheme.colors.outlineVariant.copy(alpha = 0.6f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Image,
+                            contentDescription = null,
+                            tint = if (hasPhoto) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Planilla Original Foto",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (hasPhoto) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
 
             // Tutorial de botones de Equipo (solo se cierra tocando "Entendido")
             if (showTeamTutorial) {
-                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    TutorialTipCard(
-                        icon = Icons.Outlined.CameraAlt,
-                        title = "Escanear y Foto Planilla de Horas",
-                        message = "Usá 'Escanear' para cargar 1 o varias hojas con cámara o galería. Con 'Foto Planilla de Horas' podés abrir y hacer zoom a la gráfica original guardada para este día.",
-                        onDismissClick = {
-                            onboardingPreferences.dismissTip(
-                                legajo = currentUserLegajo,
-                                tip = TutorialTip.TEAM_SCAN_AND_PHOTO
-                            )
-                        }
-                    )
-                }
+                TutorialTipCard(
+                    icon = Icons.Outlined.CameraAlt,
+                    title = "Opciones de la planilla",
+                    bullets = listOf(
+                        TutorialBulletItem(
+                            icon = Icons.Outlined.CameraAlt,
+                            label = "Escanear",
+                            description = "agregá planillas usando la cámara o galería."
+                        ),
+                        TutorialBulletItem(
+                            icon = Icons.Outlined.Image,
+                            label = "Planilla Original Foto",
+                            description = "foto de la planilla en papel guardada y hacé zoom."
+                        ),
+                        TutorialBulletItem(
+                            icon = Icons.Outlined.Edit,
+                            label = "Lápiz",
+                            description = "corregí cualquier horario o nombre de empleado a mano."
+                        )
+                    ),
+                    onDismissClick = {
+                        onboardingPreferences.dismissTip(
+                            legajo = currentUserLegajo,
+                            tip = TutorialTip.TEAM_SCAN_AND_PHOTO
+                        )
+                    }
+                )
             }
 
-            // Barra inferior fija: 35% Escanear + 65% Foto Planilla de Horas (siempre visible)
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.background,
-                tonalElevation = 2.dp
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                    Row(
+            // 4) Contenido principal: tabla compacta EMPLEADO | HS | HORARIO
+            when {
+                uiState.isLoading -> {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Button(
-                            onClick = { showCaptureSourceDialog = true },
-                            enabled = !uiState.isProcessingPhoto,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
-                            modifier = Modifier.weight(0.35f)
-                        ) {
-                            if (uiState.isProcessingPhoto) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.CameraAlt,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Escanear",
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        CircularProgressIndicator()
+                    }
+                }
 
-                        OutlinedButton(
-                            onClick = {
-                                if (uiState.availableImageFile != null) {
-                                    showOriginalImageDialog = true
-                                } else {
-                                    viewModel.notifyFeedback("Foto de Gráfica no disponible")
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            modifier = Modifier.weight(0.65f)
+                uiState.entries.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Image,
+                                imageVector = Icons.Outlined.Groups,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(44.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Foto Planilla de Horas",
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                text = "Sin planilla de equipo para este día.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "Tocá 'Escanear' arriba, el lápiz para cargar a mano o importá un archivo desde Inicio / Datos.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(bottom = 20.dp)
+                    ) {
+                        item {
+                            TeamScheduleTableCard(
+                                workingEntries = uiState.workingEntries,
+                                offEntries = uiState.offEntries,
+                                coverStoreEntries = uiState.coverStoreEntries,
+                                timeFormatter = timeFormatter,
+                                overlapsCheck = { shift -> uiState.overlapsWithCurrentUser(shift) }
                             )
                         }
                     }
@@ -493,15 +555,18 @@ fun TeamScreen(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = 16.dp, end = 16.dp, bottom = 76.dp)
+                .padding(16.dp)
         )
     }
 
-    // Indicador de progreso mientras corre el OCR offline
+    // Progreso mientras corre el OCR offline
     uiState.scanProgressText?.let { progressLabel ->
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Leyendo gráfica") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Leyendo planilla", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -515,10 +580,11 @@ fun TeamScreen(
         )
     }
 
-    // Pantalla completa de Revisión editable (1 o varias gráficas)
+    // Pantalla completa de Revisión / Edición editable (1 o varias planillas)
     uiState.reviewSession?.let { session ->
         ScanReviewOverlay(
             session = session,
+            currentUserLegajo = currentUserLegajo,
             onSelectPage = { viewModel.selectReviewPage(it) },
             onRemovePage = { viewModel.removeReviewPage(it) },
             onUpdatePageDate = { idx, date -> viewModel.updateReviewPageDate(idx, date) },
@@ -552,9 +618,14 @@ fun TeamScreen(
             .toInstant()
             .toEpochMilli()
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        val cleanDatePickerColors = DatePickerDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
 
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
+            colors = cleanDatePickerColors,
+            tonalElevation = 0.dp,
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -567,7 +638,7 @@ fun TeamScreen(
                         showDatePicker = false
                     }
                 ) {
-                    Text("Aceptar")
+                    Text("Aceptar", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -576,17 +647,47 @@ fun TeamScreen(
                 }
             }
         ) {
-            DatePicker(state = datePickerState)
+            DatePicker(
+                state = datePickerState,
+                colors = cleanDatePickerColors
+            )
         }
     }
 
-    // Visor con zoom de la imagen original de la gráfica
+    // Visor con zoom de la imagen original de la planilla
     val imageFile = uiState.availableImageFile
     if (showOriginalImageDialog && imageFile != null) {
         OriginalScheduleImageDialog(
             imageFile = imageFile,
             onRequestDelete = { showDeleteImageConfirm = true },
             onDismiss = { showOriginalImageDialog = false }
+        )
+    }
+
+    if (showDeleteImageConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteImageConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Eliminar foto", style = MaterialTheme.typography.titleLarge) },
+            text = { Text("¿Querés eliminar la foto guardada para este día? Los horarios del equipo se conservarán.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteImageConfirm = false
+                        showOriginalImageDialog = false
+                        viewModel.deleteOriginalImageForSelectedDate()
+                    }
+                ) {
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteImageConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
         )
     }
 
@@ -597,7 +698,10 @@ fun TeamScreen(
 
         AlertDialog(
             onDismissRequest = { showDeleteScheduleConfirm = false },
-            title = { Text("Eliminar gráfica del día") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Eliminar planilla del día", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text("¿Querés eliminar los horarios de equipo y la foto guardada del $dateText?")
             },
@@ -608,7 +712,7 @@ fun TeamScreen(
                         viewModel.deleteTeamScheduleForSelectedDate()
                     }
                 ) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -621,6 +725,408 @@ fun TeamScreen(
 }
 
 @Composable
+private fun TeamScheduleTableCard(
+    workingEntries: List<TeamShiftEntry>,
+    offEntries: List<TeamShiftEntry>,
+    coverStoreEntries: List<TeamShiftEntry>,
+    timeFormatter: DateTimeFormatter,
+    overlapsCheck: (com.graficasbk.app.domain.model.WorkShift) -> Boolean
+) {
+    val dividerColor = FastiTheme.colors.outlineVariant
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, dividerColor)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Cabecera de tabla: EMPLEADO | HS | HORARIO
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .background(FastiTheme.colors.surfaceContainerHigh),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "EMPLEADO",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+                TableVerticalDivider(dividerColor)
+                Text(
+                    text = "HS",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .width(COL_HS_WIDTH)
+                        .padding(vertical = 10.dp)
+                )
+                TableVerticalDivider(dividerColor)
+                Text(
+                    text = "HORARIO",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .width(COL_SCHEDULE_WIDTH)
+                        .padding(vertical = 10.dp)
+                )
+            }
+
+            HorizontalDivider(color = dividerColor)
+
+            // Filas de empleados que trabajan en el local propio
+            workingEntries.forEachIndexed { index, entry ->
+                TeamWorkingTableRow(
+                    entry = entry,
+                    overlapsWithCurrentUser = overlapsCheck(entry.shift),
+                    timeFormatter = timeFormatter,
+                    dividerColor = dividerColor
+                )
+                if (index < workingEntries.lastIndex || offEntries.isNotEmpty() || coverStoreEntries.isNotEmpty()) {
+                    HorizontalDivider(color = dividerColor)
+                }
+            }
+
+            // Separador FRANCO · OFF + filas Off
+            if (offEntries.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(FastiTheme.colors.surfaceContainerHigh)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "FRANCO · OFF",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                HorizontalDivider(color = dividerColor)
+
+                offEntries.forEachIndexed { index, entry ->
+                    TeamOffTableRow(
+                        entry = entry,
+                        dividerColor = dividerColor
+                    )
+                    if (index < offEntries.lastIndex || coverStoreEntries.isNotEmpty()) {
+                        HorizontalDivider(color = dividerColor)
+                    }
+                }
+            }
+
+            // Separador CUBRE OTRO LUGAR DE TRABAJO + empleados asignados a cubrir en otro sitio como apoyo
+            if (coverStoreEntries.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(FastiTheme.colors.surfaceContainerHigh)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "CUBRE EN OTRO LUGAR",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                HorizontalDivider(color = dividerColor)
+
+                coverStoreEntries.forEachIndexed { index, entry ->
+                    TeamWorkingTableRow(
+                        entry = entry,
+                        overlapsWithCurrentUser = overlapsCheck(entry.shift),
+                        timeFormatter = timeFormatter,
+                        dividerColor = dividerColor,
+                        coverStoreLabel = entry.shift.storeName
+                    )
+                    if (index < coverStoreEntries.lastIndex) {
+                        HorizontalDivider(color = dividerColor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamWorkingTableRow(
+    entry: TeamShiftEntry,
+    overlapsWithCurrentUser: Boolean,
+    timeFormatter: DateTimeFormatter,
+    dividerColor: Color,
+    coverStoreLabel: String? = null
+) {
+    val isMe = entry.employee.isCurrentUser
+    val rowBg = when {
+        isMe -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+        overlapsWithCurrentUser -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.20f)
+        else -> Color.Transparent
+    }
+
+    val startText = entry.shift.startTime?.format(timeFormatter) ?: "--:--"
+    val endText = entry.shift.endTime?.format(timeFormatter) ?: "--:--"
+    val durationText = ShiftHoursCalculator.formatDuration(
+        ShiftHoursCalculator.calculateShiftMinutes(entry.shift)
+    )
+
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .height(IntrinsicSize.Min)
+        .background(rowBg)
+        .then(
+            if (isMe) {
+                Modifier.border(
+                    width = 1.2.dp,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
+                )
+            } else {
+                Modifier
+            }
+        )
+
+    Row(
+        modifier = rowModifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = entry.employee.fullName,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (isMe) FontWeight.Bold else FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isMe) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "Vos",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = "Legajo ${entry.employee.legajo}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!coverStoreLabel.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Storefront,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = coverStoreLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        TableVerticalDivider(dividerColor)
+
+        Box(
+            modifier = Modifier
+                .width(COL_HS_WIDTH)
+                .fillMaxHeight()
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = durationText,
+                style = FastiMonoStyles.small,
+                fontWeight = if (isMe || overlapsWithCurrentUser) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isMe || overlapsWithCurrentUser) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        TableVerticalDivider(dividerColor)
+
+        Box(
+            modifier = Modifier
+                .width(COL_SCHEDULE_WIDTH)
+                .fillMaxHeight()
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "$startText - $endText",
+                style = FastiMonoStyles.xSmall,
+                fontWeight = if (isMe) FontWeight.Bold else FontWeight.Medium,
+                color = when {
+                    isMe -> MaterialTheme.colorScheme.primary
+                    overlapsWithCurrentUser -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun TeamOffTableRow(
+    entry: TeamShiftEntry,
+    dividerColor: Color
+) {
+    val isMe = entry.employee.isCurrentUser
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = entry.employee.fullName,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (isMe) FontWeight.Bold else FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (isMe) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "Vos",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = "Legajo ${entry.employee.legajo}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        TableVerticalDivider(dividerColor)
+
+        Box(
+            modifier = Modifier
+                .width(COL_HS_WIDTH)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "—",
+                style = FastiMonoStyles.small,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        TableVerticalDivider(dividerColor)
+
+        Box(
+            modifier = Modifier
+                .width(COL_SCHEDULE_WIDTH)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = FastiTheme.colors.offContainer
+            ) {
+                Text(
+                    text = "Off",
+                    style = FastiMonoStyles.xSmall,
+                    color = FastiTheme.colors.onOffContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableVerticalDivider(color: Color) {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .fillMaxHeight()
+            .background(color)
+    )
+}
+
+@Composable
 private fun CaptureSourceDialog(
     onScanWithCamera: () -> Unit,
     onPickFromGallery: () -> Unit,
@@ -628,7 +1134,10 @@ private fun CaptureSourceDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Escanear gráfica(s)") },
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(20.dp),
+        title = { Text("Escanear planilla(s)", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CaptureOptionCard(
@@ -640,7 +1149,7 @@ private fun CaptureSourceDialog(
                 CaptureOptionCard(
                     icon = Icons.Outlined.PhotoLibrary,
                     title = "Elegir de galería",
-                    subtitle = "Seleccioná 1 o hasta $MAX_BATCH_SCAN_PAGES fotos de gráficas a la vez",
+                    subtitle = "Seleccioná 1 o hasta $MAX_BATCH_SCAN_PAGES fotos de planillas a la vez",
                     onClick = onPickFromGallery
                 )
             }
@@ -664,8 +1173,9 @@ private fun CaptureOptionCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant
+        shape = RoundedCornerShape(14.dp),
+        color = FastiTheme.colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -689,88 +1199,6 @@ private fun CaptureOptionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun TeamShiftRowCard(
-    entry: TeamShiftEntry,
-    overlapsWithCurrentUser: Boolean
-) {
-    val isMe = entry.employee.isCurrentUser
-    val isWorking = entry.shift.status == ShiftStatus.WORKING
-
-    val containerColor = when {
-        isMe -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
-        overlapsWithCurrentUser -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.20f)
-        else -> MaterialTheme.colorScheme.surface
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(4.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = if (isMe) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)) else null
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = entry.employee.fullName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (isMe) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (isMe) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.primary
-                        ) {
-                            Text(
-                                text = "Vos",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = "Legajo ${entry.employee.legajo}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip
-                )
-            }
-
-            Text(
-                text = ShiftHoursCalculator.formatShiftSummary(entry.shift),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isWorking) MaterialTheme.colorScheme.primary else ShiftOffAccent,
-                maxLines = 1,
-                softWrap = false
-            )
         }
     }
 }
@@ -809,7 +1237,7 @@ private fun OriginalScheduleImageDialog(
             } else {
                 Image(
                     bitmap = imageBitmap!!,
-                    contentDescription = "Imagen original de la gráfica",
+                    contentDescription = "Imagen original de la planilla",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
@@ -846,7 +1274,7 @@ private fun OriginalScheduleImageDialog(
                     )
                 }
                 Text(
-                    text = "Gráfica original (pellizcá para zoom)",
+                    text = "Planilla original (pellizcá para zoom)",
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White
                 )

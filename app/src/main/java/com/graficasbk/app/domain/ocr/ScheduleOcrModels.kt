@@ -28,9 +28,13 @@ data class ParsedScheduleRow(
     val status: ShiftStatus,
     val startTime: LocalTime?,
     val endTime: LocalTime?,
+    val coverStore: String? = null,
     val needsAttention: Boolean = false,
     val note: String? = null
 ) {
+    val isCoveringOtherStore: Boolean
+        get() = status == ShiftStatus.WORKING && !coverStore.isNullOrBlank()
+
     fun durationMinutes(referenceDate: LocalDate = LocalDate.of(2026, 1, 1)): Long {
         if (status != ShiftStatus.WORKING || startTime == null || endTime == null) return 0L
         return ShiftHoursCalculator.calculateShiftMinutes(
@@ -40,7 +44,7 @@ data class ParsedScheduleRow(
                 status = status,
                 startTime = startTime,
                 endTime = endTime,
-                storeName = null,
+                storeName = coverStore,
                 scheduleVersion = 1
             )
         )
@@ -57,16 +61,24 @@ data class ParsedScheduleResult(
     val rawLineCount: Int,
     val warnings: List<String> = emptyList()
 ) {
+    /** Empleados que trabajan en el local propio (son los que suman en el Check del papel). */
     val parsedWorkingCount: Int
-        get() = rows.count { it.status == ShiftStatus.WORKING }
+        get() = rows.count { it.status == ShiftStatus.WORKING && !it.isCoveringOtherStore }
+
+    /** Empleados asignados a cubrir otra tienda en la columna Tienda. */
+    val parsedCoverStoreCount: Int
+        get() = rows.count { it.isCoveringOtherStore }
 
     val parsedOffCount: Int
         get() = rows.count { it.status == ShiftStatus.OFF }
 
+    /** Minutos totales del local propio (coincide con "Cantidad Horas Asign" del papel). */
     val parsedTotalMinutes: Long
         get() {
             val refDate = detectedDate ?: LocalDate.of(2026, 1, 1)
-            return rows.sumOf { it.durationMinutes(refDate) }
+            return rows
+                .filterNot { it.isCoveringOtherStore }
+                .sumOf { it.durationMinutes(refDate) }
         }
 
     val assignmentsMatch: Boolean?

@@ -1,5 +1,6 @@
 package com.graficasbk.app.data.ocr
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -28,8 +29,14 @@ class MlKitScheduleRecognizer : ScheduleImageRecognizer {
             val bitmap = BitmapFactory.decodeFile(imageFile.absolutePath)
                 ?: throw IllegalStateException("No se pudo leer la imagen para OCR.")
 
+            val ocrBitmap = if (bitmap.width in 1 until MIN_OCR_WIDTH_PX) {
+                Bitmap.createScaledBitmap(bitmap, bitmap.width * 2, bitmap.height * 2, true)
+            } else {
+                bitmap
+            }
+
             try {
-                val inputImage = InputImage.fromBitmap(bitmap, 0)
+                val inputImage = InputImage.fromBitmap(ocrBitmap, 0)
                 val visionText = suspendCancellableCoroutine { continuation ->
                     client.process(inputImage)
                         .addOnSuccessListener { result ->
@@ -63,7 +70,14 @@ class MlKitScheduleRecognizer : ScheduleImageRecognizer {
                     }
                 }
             } finally {
+                if (ocrBitmap !== bitmap) {
+                    ocrBitmap.recycle()
+                }
                 bitmap.recycle()
             }
         }
+
+    companion object {
+        private const val MIN_OCR_WIDTH_PX = 1200
+    }
 }

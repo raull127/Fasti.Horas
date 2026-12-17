@@ -16,6 +16,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import com.graficasbk.app.domain.calculator.RestPeriodChecker
 import com.graficasbk.app.domain.calculator.RestPeriodViolation
+import com.graficasbk.app.domain.calculator.ShiftDurationAlert
 
 data class ShiftEntryUiState(
     val isLoading: Boolean = true,
@@ -97,7 +98,11 @@ class ShiftEntryViewModel(
 
     fun saveShift(
         advanceToNextDay: Boolean,
-        onCompleted: (message: String, restViolations: List<RestPeriodViolation>) -> Unit
+        onCompleted: (
+            message: String,
+            restViolations: List<RestPeriodViolation>,
+            durationAlerts: List<ShiftDurationAlert>
+        ) -> Unit
     ) {
         val current = _uiState.value
         if (!current.canSave) return
@@ -121,14 +126,15 @@ class ShiftEntryViewModel(
             val triggeredViolations = RestPeriodChecker.findViolations(allShifts).filter {
                 it.previousShift.date == current.selectedDate || it.nextShift.date == current.selectedDate
             }
+            val triggeredDurationAlerts = RestPeriodChecker.findDurationAlerts(listOf(shift))
 
             if (advanceToNextDay) {
                 val nextDate = current.selectedDate.plusDays(1)
                 loadForDate(nextDate)
-                onCompleted("Guardado · Ahora cargando el día siguiente", triggeredViolations)
+                onCompleted("Guardado · Ahora cargando el día siguiente", triggeredViolations, triggeredDurationAlerts)
             } else {
                 _uiState.update { it.copy(isSaving = false, existingShiftFound = true) }
-                onCompleted("Turno guardado", triggeredViolations)
+                onCompleted("Horario guardado", triggeredViolations, triggeredDurationAlerts)
             }
         }
     }

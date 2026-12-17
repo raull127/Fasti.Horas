@@ -1,5 +1,7 @@
 package com.graficasbk.app.ui.screens.history
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -40,11 +43,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.graficasbk.app.domain.model.ModificationLog
+import com.graficasbk.app.ui.components.AtmosphericGlowBox
+import com.graficasbk.app.ui.components.GlowIntensity
+import com.graficasbk.app.ui.components.GlowOrigin
+import com.graficasbk.app.ui.theme.FastiMonoStyles
+import com.graficasbk.app.ui.theme.FastiTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -63,95 +74,106 @@ fun HistoryScreen(
     val shiftDateFormatter = remember { DateTimeFormatter.ofPattern("EEE d MMM yyyy", spanishLocale) }
     val timestampFormatter = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm") }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("Historial") },
-            navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Volver"
+    AtmosphericGlowBox(
+        origin = GlowOrigin.TOP_LEFT,
+        intensity = GlowIntensity.SUBTLE,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Historial",
+                        style = MaterialTheme.typography.headlineMedium
                     )
-                }
-            },
-            actions = {
-                if (uiState.logs.isNotEmpty()) {
-                    IconButton(onClick = { showClearDialog = true }) {
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
                         Icon(
-                            imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Limpiar historial",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Volver"
                         )
                     }
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background
-            ),
-            windowInsets = WindowInsets(0, 0, 0, 0)
-        )
+                },
+                actions = {
+                    if (uiState.logs.isNotEmpty()) {
+                        IconButton(onClick = { showClearDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = "Limpiar historial",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent
+                ),
+                windowInsets = WindowInsets(0, 0, 0, 0)
+            )
 
-        when {
-            uiState.isLoading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-
-            uiState.logs.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+            when {
+                uiState.isLoading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.History,
-                            contentDescription = null,
-                            modifier = Modifier.size(40.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "Todavía no hay modificaciones registradas.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "Cada vez que cargues, edites o elimines un turno quedará anotado acá.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
+                        CircularProgressIndicator()
                     }
                 }
-            }
 
-            else -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(
-                        items = uiState.logs,
-                        key = { it.id }
-                    ) { log ->
-                        ModificationLogCard(
-                            log = log,
-                            shiftDateFormatter = shiftDateFormatter,
-                            timestampFormatter = timestampFormatter,
-                            spanishLocale = spanishLocale
-                        )
+                uiState.logs.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(40.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Todavía no hay modificaciones registradas.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "Cada vez que cargues, edites o elimines un horario quedará anotado acá.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(
+                            items = uiState.logs,
+                            key = { it.id }
+                        ) { log ->
+                            ModificationLogCard(
+                                log = log,
+                                shiftDateFormatter = shiftDateFormatter,
+                                timestampFormatter = timestampFormatter,
+                                spanishLocale = spanishLocale
+                            )
+                        }
                     }
                 }
             }
@@ -162,7 +184,9 @@ fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
             title = { Text("Limpiar historial") },
-            text = { Text("¿Querés borrar todos los registros del historial? Tus horarios guardados en el calendario NO se borrarán.") },
+            text = {
+                Text("¿Querés borrar todos los registros del historial? Tus horarios guardados en el calendario NO se borrarán.")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -199,9 +223,19 @@ private fun ModificationLogCard(
             .format(timestampFormatter)
     }
 
+    val isDeleted = log.newSummary.equals("Eliminado", ignoreCase = true)
+    val isAdded = log.previousSummary.equals("Sin datos", ignoreCase = true)
+    val statusColor = when {
+        isDeleted -> FastiTheme.colors.onDangerContainer
+        isAdded -> FastiTheme.colors.onSuccessContainer
+        else -> FastiTheme.colors.onWarningContainer
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -212,21 +246,36 @@ private fun ModificationLogCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = shiftDateLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                    Text(
+                        text = shiftDateLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 log.scheduleVersion?.let { version ->
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
+                        shape = RoundedCornerShape(999.dp),
+                        color = FastiTheme.colors.surfaceContainerHigh
                     ) {
                         Text(
                             text = "v$version",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = FastiMonoStyles.xSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -238,28 +287,32 @@ private fun ModificationLogCard(
             ) {
                 Text(
                     text = log.previousSummary,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = FastiMonoStyles.small,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = "cambió a",
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    modifier = Modifier.size(14.dp),
+                    tint = statusColor
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = log.newSummary,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = FastiMonoStyles.small,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = statusColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
             }
 
             Text(
-                text = "Registrado el $formattedTimestamp · Legajo ${log.employeeLegajo}",
+                text = "$formattedTimestamp · Legajo ${log.employeeLegajo}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

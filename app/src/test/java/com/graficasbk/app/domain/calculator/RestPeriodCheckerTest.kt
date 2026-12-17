@@ -8,6 +8,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalTime
+import com.graficasbk.app.notifications.ShiftNotificationHelper
+
+
+
 
 class RestPeriodCheckerTest {
 
@@ -115,4 +119,69 @@ class RestPeriodCheckerTest {
         assertEquals(1, upcoming.size)
         assertEquals(LocalDate.of(2026, 12, 11), upcoming[0].nextShift.date)
     }
+
+    @Test
+    fun findDurationAlerts_detectsOver12hAndUnder4h_andAllowsExact4hAnd12h() {
+        val shifts = listOf(
+            // 4h exactas -> válido
+            WorkShift(LocalDate.of(2026, 12, 10), "B00001", ShiftStatus.WORKING, LocalTime.of(9, 0), LocalTime.of(13, 0)),
+            // 12h exactas -> válido
+            WorkShift(LocalDate.of(2026, 12, 11), "B00001", ShiftStatus.WORKING, LocalTime.of(8, 0), LocalTime.of(20, 0)),
+            // 3h 30m (< 4h) -> alerta UNDER_MIN_HOURS
+            WorkShift(LocalDate.of(2026, 12, 12), "B00001", ShiftStatus.WORKING, LocalTime.of(10, 0), LocalTime.of(13, 30)),
+            // 13h (> 12h) -> alerta OVER_MAX_HOURS
+            WorkShift(LocalDate.of(2026, 12, 13), "B00001", ShiftStatus.WORKING, LocalTime.of(8, 0), LocalTime.of(21, 0)),
+            // Nocturno 13h (> 12h) -> alerta OVER_MAX_HOURS
+            WorkShift(LocalDate.of(2026, 12, 14), "B00001", ShiftStatus.WORKING, LocalTime.of(20, 0), LocalTime.of(9, 0)),
+            // Franco -> sin alerta
+            WorkShift(LocalDate.of(2026, 12, 15), "B00001", ShiftStatus.OFF)
+        )
+
+        val alerts = RestPeriodChecker.findDurationAlerts(shifts)
+
+        assertEquals(3, alerts.size)
+        assertEquals(ShiftDurationAlertType.UNDER_MIN_HOURS, alerts[0].type)
+        assertEquals(LocalDate.of(2026, 12, 12), alerts[0].shift.date)
+        assertEquals(ShiftDurationAlertType.OVER_MAX_HOURS, alerts[1].type)
+        assertEquals(LocalDate.of(2026, 12, 13), alerts[1].shift.date)
+        assertEquals(ShiftDurationAlertType.OVER_MAX_HOURS, alerts[2].type)
+        assertEquals(LocalDate.of(2026, 12, 14), alerts[2].shift.date)
+    }
+
+    @Test
+    fun formatDurationAlertMessage_matchesExactExpectedCopy() {
+        val overShift = WorkShift(LocalDate.of(2026, 12, 14), "B00001", ShiftStatus.WORKING, LocalTime.of(8, 0), LocalTime.of(21, 0))
+        val underShift = WorkShift(LocalDate.of(2026, 12, 15), "B00001", ShiftStatus.WORKING, LocalTime.of(10, 0), LocalTime.of(13, 0))
+
+        val alerts = RestPeriodChecker.findDurationAlerts(listOf(overShift, underShift))
+
+        assertEquals(
+            "Tu jornada laboral del 14/12/26 Supera las 12 Hrs",
+            ShiftNotificationHelper.formatDurationAlertMessage(alerts[0])
+        )
+        assertEquals(
+            "Tu jornada laboral del 15/12/26 dura menos de 4 Hrs",
+            ShiftNotificationHelper.formatDurationAlertMessage(alerts[1])
+        )
+    }
+
+    @Test
+    fun findUpcomingDurationAlerts_ignoresPastShifts() {
+        val shifts = listOf(
+            WorkShift(LocalDate.of(2026, 12, 1), "B00001", ShiftStatus.WORKING, LocalTime.of(10, 0), LocalTime.of(12, 0)),
+            WorkShift(LocalDate.of(2026, 12, 15), "B00001", ShiftStatus.WORKING, LocalTime.of(10, 0), LocalTime.of(12, 0))
+        )
+
+        val upcoming = RestPeriodChecker.findUpcomingDurationAlerts(
+            shifts = shifts,
+            fromDate = LocalDate.of(2026, 12, 10)
+        )
+
+        assertEquals(1, upcoming.size)
+        assertEquals(LocalDate.of(2026, 12, 15), upcoming.first().shift.date)
+    }
+
+
+
+
 }

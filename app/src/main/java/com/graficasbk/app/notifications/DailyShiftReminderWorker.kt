@@ -34,8 +34,8 @@ class DailyShiftReminderWorker(
                 ShiftNotificationHelper.showShiftNotification(
                     context = applicationContext,
                     notificationId = ShiftNotificationHelper.NOTIFICATION_ID_TODAY,
-                    title = "GraficasBK",
-                    message = "Configurá tu perfil para recibir notificaciones de tus turnos."
+                    title = "Fasti Horas",
+                    message = "Configurá tu perfil para recibir notificaciones de tus horarios."
                 )
             }
             return Result.success()
@@ -60,9 +60,9 @@ class DailyShiftReminderWorker(
         if (shouldSendToday) {
             val todayShift = shifts.firstOrNull { it.date == today }
             val (title, body) = when {
-                todayShift == null -> "Turno de hoy" to "No tenés un turno cargado para hoy."
+                todayShift == null -> "Horario de hoy" to "No tenés un horario cargado para hoy."
                 todayShift.status == ShiftStatus.OFF -> "Hoy tenés Franco (Off)" to "¡Disfrutá tu día libre!"
-                else -> "Turno de hoy" to "Horario: ${ShiftHoursCalculator.formatShiftSummary(todayShift)}"
+                else -> "Horario de hoy" to "Horario: ${ShiftHoursCalculator.formatShiftSummary(todayShift)}"
             }
             ShiftNotificationHelper.showShiftNotification(
                 context = applicationContext,
@@ -75,9 +75,9 @@ class DailyShiftReminderWorker(
         if (shouldSendTomorrow) {
             val tomorrowShift = shifts.firstOrNull { it.date == tomorrow }
             val (title, body) = when {
-                tomorrowShift == null -> "Turno de mañana" to "No tenés un turno cargado para mañana."
+                tomorrowShift == null -> "Horario de mañana" to "No tenés un horario cargado para mañana."
                 tomorrowShift.status == ShiftStatus.OFF -> "Mañana tenés Franco (Off)" to "Día libre programado."
-                else -> "Turno de mañana" to "Horario: ${ShiftHoursCalculator.formatShiftSummary(tomorrowShift)}"
+                else -> "Horario de mañana" to "Horario: ${ShiftHoursCalculator.formatShiftSummary(tomorrowShift)}"
             }
             ShiftNotificationHelper.showShiftNotification(
                 context = applicationContext,
@@ -93,6 +93,15 @@ class DailyShiftReminderWorker(
             ShiftNotificationHelper.showRestWarningNotification(
                 context = applicationContext,
                 violations = upcomingViolations
+            )
+        }
+
+        // Alerta automática SOLO si existe una jornada > 12hs o < 4hs
+        val upcomingDurationAlerts = RestPeriodChecker.findUpcomingDurationAlerts(shifts, today)
+        if (upcomingDurationAlerts.isNotEmpty()) {
+            ShiftNotificationHelper.showDurationWarningNotification(
+                context = applicationContext,
+                alerts = upcomingDurationAlerts
             )
         }
 

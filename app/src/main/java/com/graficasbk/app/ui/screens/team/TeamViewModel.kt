@@ -29,9 +29,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.time.LocalTime
+import java.util.UUID
 
 data class TeamUiState(
     val isLoading: Boolean = true,
@@ -47,19 +48,42 @@ data class TeamUiState(
     val isProcessingPhoto: Boolean
         get() = scanProgressText != null
 
+    fun isCoverOtherStore(shift: WorkShift): Boolean {
+        if (shift.status != ShiftStatus.WORKING) return false
+        val shiftStore = shift.storeName?.takeIf { it.isNotBlank() } ?: return false
+        val mainStore = dailyMeta?.storeName?.takeIf { it.isNotBlank() }
+        return if (mainStore != null) {
+            BkScheduleParser.isDifferentStore(shiftStore, mainStore)
+        } else {
+            true
+        }
+    }
+
     private val filteredEntries: List<TeamShiftEntry>
         get() {
             val q = searchQuery.trim()
             if (q.isEmpty()) return entries
             return entries.filter {
                 it.employee.fullName.contains(q, ignoreCase = true) ||
-                        it.employee.legajo.contains(q, ignoreCase = true)
+                        it.employee.legajo.contains(q, ignoreCase = true) ||
+                        (it.shift.storeName?.contains(q, ignoreCase = true) == true)
             }
         }
 
     val workingEntries: List<TeamShiftEntry>
         get() = filteredEntries
-            .filter { it.shift.status == ShiftStatus.WORKING }
+            .filter { it.shift.status == ShiftStatus.WORKING && !isCoverOtherStore(it.shift) }
+            .sortedWith(
+                compareBy<TeamShiftEntry>(
+                    { businessDayStartMinutes(it.shift.startTime) },
+                    { it.shift.displayOrder ?: Int.MAX_VALUE },
+                    { it.employee.fullName }
+                )
+            )
+
+    val coverStoreEntries: List<TeamShiftEntry>
+        get() = filteredEntries
+            .filter { isCoverOtherStore(it.shift) }
             .sortedWith(
                 compareBy<TeamShiftEntry>(
                     { businessDayStartMinutes(it.shift.startTime) },
@@ -90,13 +114,18 @@ data class TeamUiState(
             )
 
     val totalWorkingCount: Int
-        get() = entries.count { it.shift.status == ShiftStatus.WORKING }
+        get() = entries.count { it.shift.status == ShiftStatus.WORKING && !isCoverOtherStore(it.shift) }
+
+    val totalCoverStoreCount: Int
+        get() = entries.count { isCoverOtherStore(it.shift) }
 
     val totalOffCount: Int
         get() = entries.count { it.shift.status == ShiftStatus.OFF }
 
     val totalTeamMinutes: Long
-        get() = entries.sumOf { ShiftHoursCalculator.calculateShiftMinutes(it.shift) }
+        get() = entries
+            .filterNot { isCoverOtherStore(it.shift) }
+            .sumOf { ShiftHoursCalculator.calculateShiftMinutes(it.shift) }
 
     val availableImageFile: File?
         get() = dailyMeta?.imageFilePath
@@ -107,6 +136,12 @@ data class TeamUiState(
         val myShift = currentUserShift ?: return false
         if (myShift.status != ShiftStatus.WORKING || otherShift.status != ShiftStatus.WORKING) return false
         if (myShift.employeeLegajo == otherShift.employeeLegajo) return false
+        if (isCoverOtherStore(myShift) != isCoverOtherStore(otherShift)) return false
+        if (isCoverOtherStore(myShift) &&
+            BkScheduleParser.isDifferentStore(myShift.storeName, otherShift.storeName)
+        ) {
+            return false
+        }
         val myStart = RestPeriodChecker.shiftStartDateTime(myShift) ?: return false
         val myEnd = RestPeriodChecker.shiftEndDateTime(myShift) ?: return false
         val otherStart = RestPeriodChecker.shiftStartDateTime(otherShift) ?: return false
@@ -207,6 +242,58 @@ class TeamViewModel(
         feedbackMessage.value = null
     }
 
+    fun openManualEditForSelectedDate() {
+        if (scanProgressText.value != null) return
+        val current = uiState.value
+        val date = current.selectedDate
+        val meta = current.dailyMeta
+
+        val orderedEntries = current.workingEntries + current.offEntries + current.coverStoreEntries
+        val rows = orderedEntries.map { entry ->
+            val coverStore = if (current.isCoverOtherStore(entry.shift)) {
+                entry.shift.storeName
+            } else {
+                null
+            }
+            ParsedScheduleRow(
+                id = UUID.randomUUID().toString(),
+                legajo = entry.employee.legajo,
+                fullName = entry.employee.fullName,
+                status = entry.shift.status,
+                startTime = if (entry.shift.status == ShiftStatus.WORKING) entry.shift.startTime else null,
+                endTime = if (entry.shift.status == ShiftStatus.WORKING) entry.shift.endTime else null,
+                coverStore = coverStore,
+                needsAttention = false,
+                note = null
+            )
+        }
+
+        val parsed = ParsedScheduleResult(
+            detectedDate = date,
+            storeName = meta?.storeName.orEmpty(),
+            scheduleVersion = meta?.scheduleVersion ?: 1,
+            expectedAssignments = meta?.expectedAssignments,
+            expectedTotalHours = meta?.expectedTotalHours?.toDouble(),
+            rows = rows,
+            rawLineCount = rows.size
+        )
+
+        reviewSession.value = ScanReviewSession(
+            pages = listOf(
+                PendingScannedPage(
+                    stagedImageFile = current.availableImageFile,
+                    selectedDate = date,
+                    dateDetectedByOcr = false,
+                    parsedResult = parsed,
+                    isStagedTempFile = false,
+                    replaceExistingDateShifts = true
+                )
+            ),
+            activePageIndex = 0,
+            originTeamDate = date
+        )
+    }
+
     fun analyzeScheduleImages(context: Context, uris: List<Uri>) {
         if (uris.isEmpty() || scanProgressText.value != null) return
 
@@ -220,9 +307,9 @@ class TeamViewModel(
             try {
                 uris.forEachIndexed { index, uri ->
                     scanProgressText.value = if (uris.size == 1) {
-                        "Analizando gráfica..."
+                        "Analizando planilla..."
                     } else {
-                        "Analizando gráfica ${index + 1} de ${uris.size}..."
+                        "Analizando planilla ${index + 1} de ${uris.size}..."
                     }
 
                     val stagedFile = runCatching {
@@ -255,7 +342,9 @@ class TeamViewModel(
                             stagedImageFile = stagedFile,
                             selectedDate = parsed.detectedDate,
                             dateDetectedByOcr = parsed.detectedDate != null,
-                            parsedResult = parsed
+                            parsedResult = parsed,
+                            isStagedTempFile = true,
+                            replaceExistingDateShifts = false
                         )
                     )
                 }
@@ -289,7 +378,9 @@ class TeamViewModel(
     fun removeReviewPage(index: Int) {
         val session = reviewSession.value ?: return
         val removed = session.pages.getOrNull(index) ?: return
-        SchedulePhotoStorage.deleteFileSafely(removed.stagedImageFile)
+        if (removed.isStagedTempFile) {
+            SchedulePhotoStorage.deleteFileSafely(removed.stagedImageFile)
+        }
 
         val remaining = session.pages.filterIndexed { i, _ -> i != index }
         if (remaining.isEmpty()) {
@@ -340,7 +431,11 @@ class TeamViewModel(
 
     fun cancelReviewSession() {
         val session = reviewSession.value ?: return
-        session.pages.forEach { SchedulePhotoStorage.deleteFileSafely(it.stagedImageFile) }
+        session.pages.forEach { page ->
+            if (page.isStagedTempFile) {
+                SchedulePhotoStorage.deleteFileSafely(page.stagedImageFile)
+            }
+        }
         reviewSession.value = null
     }
 
@@ -349,6 +444,7 @@ class TeamViewModel(
         if (!session.allPagesHaveDate || session.isSaving) return
 
         val appContext = context.applicationContext
+        val currentEntriesSnapshot = uiState.value.entries
         reviewSession.value = session.copy(isSaving = true)
 
         viewModelScope.launch {
@@ -360,11 +456,17 @@ class TeamViewModel(
 
                 for (page in session.pages) {
                     val targetDate = page.selectedDate ?: continue
-                    val finalPhoto = SchedulePhotoStorage.promoteStagedPhotoToDate(
-                        context = appContext,
-                        stagedFile = page.stagedImageFile,
-                        date = targetDate
-                    )
+
+                    val finalImagePath = when {
+                        page.stagedImageFile != null && page.isStagedTempFile -> {
+                            SchedulePhotoStorage.promoteStagedPhotoToDate(
+                                context = appContext,
+                                stagedFile = page.stagedImageFile,
+                                date = targetDate
+                            ).absolutePath
+                        }
+                        else -> page.stagedImageFile?.absolutePath
+                    }
 
                     val storeName = page.parsedResult.storeName.ifBlank { defaultStore }
                     val version = page.parsedResult.scheduleVersion.coerceAtLeast(1)
@@ -386,23 +488,44 @@ class TeamViewModel(
                     }
 
                     val shifts = validRows.mapIndexed { index, row ->
+                        val rowStoreName = if (row.isCoveringOtherStore) {
+                            row.coverStore?.trim()
+                        } else {
+                            storeName.ifBlank { null }
+                        }
                         WorkShift(
                             date = targetDate,
                             employeeLegajo = row.legajo.trim().uppercase(spanishLocale),
                             status = row.status,
                             startTime = if (row.status == ShiftStatus.WORKING) row.startTime else null,
                             endTime = if (row.status == ShiftStatus.WORKING) row.endTime else null,
-                            storeName = storeName.ifBlank { null },
+                            storeName = rowStoreName,
                             scheduleVersion = version,
                             displayOrder = index
                         )
+                    }
+
+                    if (page.replaceExistingDateShifts) {
+                        val keptLegajos = shifts.map { it.employeeLegajo }.toSet()
+                        val removedLegajos = currentEntriesSnapshot
+                            .filter { it.shift.date == targetDate }
+                            .map { it.employee.legajo }
+                            .filter { it !in keptLegajos }
+
+                        for (removedLegajo in removedLegajos) {
+                            repository.deleteShift(
+                                legajo = removedLegajo,
+                                date = targetDate,
+                                recordHistory = (removedLegajo == currentUser?.legajo)
+                            )
+                        }
                     }
 
                     val meta = DailyScheduleMeta(
                         date = targetDate,
                         storeName = storeName,
                         scheduleVersion = version,
-                        imageFilePath = finalPhoto.absolutePath,
+                        imageFilePath = finalImagePath,
                         expectedAssignments = page.parsedResult.expectedAssignments,
                         expectedTotalHours = page.parsedResult.expectedTotalHours?.toInt()
                     )
@@ -418,7 +541,7 @@ class TeamViewModel(
                     totalSavedShifts += shifts.size
                 }
 
-                // Verificar regla legal de descanso (< 12h) para el usuario actual
+                // Verificar regla legal de descanso (< 12h) y duración de jornada (> 12h o < 4h)
                 if (currentUser != null) {
                     val myShifts = repository.getAllShiftsForEmployee(currentUser.legajo)
                     val today = LocalDate.now()
@@ -426,6 +549,10 @@ class TeamViewModel(
                         .filter { !it.nextShift.date.isBefore(today) }
                     if (upcomingViolations.isNotEmpty()) {
                         ShiftNotificationHelper.showRestWarningNotification(appContext, upcomingViolations)
+                    }
+                    val upcomingDurationAlerts = RestPeriodChecker.findUpcomingDurationAlerts(myShifts, today)
+                    if (upcomingDurationAlerts.isNotEmpty()) {
+                        ShiftNotificationHelper.showDurationWarningNotification(appContext, upcomingDurationAlerts)
                     }
                 }
 
@@ -435,14 +562,14 @@ class TeamViewModel(
                     val destinationDate = savedDates.first()
                     selectedDate.value = destinationDate
                     feedbackMessage.value = if (savedDates.size == 1) {
-                        "Gráfica cargada en ${destinationDate.format(shortDateFormatter)} ($totalSavedShifts horarios)."
+                        "Planilla guardada en ${destinationDate.format(shortDateFormatter)} ($totalSavedShifts horarios)."
                     } else {
-                        "Se guardaron ${savedDates.size} gráficas ($totalSavedShifts horarios) en sus fechas correspondientes."
+                        "Se guardaron ${savedDates.size} planillas ($totalSavedShifts horarios) en sus fechas correspondientes."
                     }
                 }
             } catch (error: Exception) {
                 reviewSession.value = reviewSession.value?.copy(isSaving = false)
-                feedbackMessage.value = "Error al guardar la gráfica: ${error.localizedMessage ?: "error desconocido"}"
+                feedbackMessage.value = "Error al guardar la planilla: ${error.localizedMessage ?: "error desconocido"}"
             }
         }
     }
@@ -463,7 +590,7 @@ class TeamViewModel(
         viewModelScope.launch {
             SchedulePhotoStorage.deleteFileSafely(file)
             repository.deleteTeamScheduleForDate(current.selectedDate)
-            feedbackMessage.value = "Gráfica del día eliminada."
+            feedbackMessage.value = "Planilla del día eliminada."
         }
     }
 
@@ -479,8 +606,10 @@ class TeamViewModel(
     }
 
     override fun onCleared() {
-        reviewSession.value?.pages?.forEach {
-            SchedulePhotoStorage.deleteFileSafely(it.stagedImageFile)
+        reviewSession.value?.pages?.forEach { page ->
+            if (page.isStagedTempFile) {
+                SchedulePhotoStorage.deleteFileSafely(page.stagedImageFile)
+            }
         }
         super.onCleared()
     }
