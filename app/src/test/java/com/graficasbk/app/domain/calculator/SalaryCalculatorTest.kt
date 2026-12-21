@@ -52,7 +52,9 @@ class SalaryCalculatorTest {
         )
         val config = SalaryConfig(
             hourlyRate = 8_500.0,
-            attendanceEnabled = true
+            attendanceEnabled = true,
+            seniorityPercent = 0.0,
+            deductionsPercent = 0.0
         )
 
         val result = SalaryCalculator.calculateForMonth(shifts, month, config)
@@ -83,7 +85,9 @@ class SalaryCalculatorTest {
         val config = SalaryConfig(
             hourlyRate = 1_000.0,
             holidayExtraPercent = 150.0,
-            attendanceEnabled = false
+            attendanceEnabled = false,
+            seniorityPercent = 0.0,
+            deductionsPercent = 0.0
         )
 
         val result = SalaryCalculator.calculateForMonth(shifts, month, config)
@@ -105,7 +109,9 @@ class SalaryCalculatorTest {
         val config = SalaryConfig(
             hourlyRate = 1_000.0,
             nightHourlyRate = 736.33,
-            attendanceEnabled = false
+            attendanceEnabled = false,
+            seniorityPercent = 0.0,
+            deductionsPercent = 0.0
         )
 
         val result = SalaryCalculator.calculateForMonth(shifts, month, config)

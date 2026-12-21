@@ -15,8 +15,8 @@ android {
         applicationId = "com.graficasbk.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "2.8.1"
+        versionCode = 16
+        versionName = "2.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

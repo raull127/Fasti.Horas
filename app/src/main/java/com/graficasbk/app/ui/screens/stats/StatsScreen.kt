@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -60,7 +61,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -85,9 +85,11 @@ import com.graficasbk.app.ui.components.TutorialTipCard
 import com.graficasbk.app.ui.theme.FastiMonoStyles
 import com.graficasbk.app.ui.theme.FastiTheme
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -276,16 +278,18 @@ fun StatsScreen(
                         .format(monthFormatter)
                         .replaceFirstChar { it.titlecase(spanishLocale) }
 
-                    val monthTotalMinutes = uiState.monthSummary.totalMinutes
-                    val firstShare = if (monthTotalMinutes > 0L) {
-                        uiState.firstFortnight.totalMinutes.toFloat() / monthTotalMinutes.toFloat()
+                    val today = remember { LocalDate.now() }
+                    val monthLength = uiState.selectedMonth.lengthOfMonth()
+                    val isFirstFortnightHighlighted = if (uiState.selectedMonth == currentMonth) {
+                        today.dayOfMonth <= 15
                     } else {
-                        0f
+                        uiState.firstFortnight.totalMinutes > 0L &&
+                                uiState.firstFortnight.totalMinutes >= uiState.secondFortnight.totalMinutes
                     }
-                    val secondShare = if (monthTotalMinutes > 0L) {
-                        uiState.secondFortnight.totalMinutes.toFloat() / monthTotalMinutes.toFloat()
+                    val isSecondFortnightHighlighted = if (uiState.selectedMonth == currentMonth) {
+                        today.dayOfMonth >= 16
                     } else {
-                        0f
+                        uiState.secondFortnight.totalMinutes > uiState.firstFortnight.totalMinutes
                     }
 
                     Column(
@@ -320,7 +324,7 @@ fun StatsScreen(
                             }
                         }
 
-                        // 2) Tarjeta unificada: Total mensual + Primera/Segunda Quincena + 3 métricas
+                        // 2) Tarjeta unificada: 1.ª Quincena + 2.ª Quincena + Total mensual + 3 métricas
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -329,55 +333,49 @@ fun StatsScreen(
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                FortnightSummaryTile(
+                                    title = "1.ª Quincena",
+                                    rangeLabel = "1–15",
+                                    summary = uiState.firstFortnight,
+                                    isHighlighted = isFirstFortnightHighlighted
+                                )
+
+                                FortnightSummaryTile(
+                                    title = "2.ª Quincena",
+                                    rangeLabel = "16–$monthLength",
+                                    summary = uiState.secondFortnight,
+                                    isHighlighted = isSecondFortnightHighlighted
+                                )
+
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(
-                                        modifier = Modifier.weight(0.38f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = "Total mensual",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = ShiftHoursCalculator.formatDuration(uiState.monthSummary.totalMinutes),
-                                            style = FastiMonoStyles.display,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-
-                                    Column(
-                                        modifier = Modifier.weight(0.62f),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        CompactFortnightBox(
-                                            title = "Primera Quincena",
-                                            summary = uiState.firstFortnight,
-                                            shareFraction = firstShare
-                                        )
-                                        CompactFortnightBox(
-                                            title = "Segunda Quincena",
-                                            summary = uiState.secondFortnight,
-                                            shareFraction = secondShare
-                                        )
-                                    }
+                                    Text(
+                                        text = "Total mensual",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = ShiftHoursCalculator.formatDuration(uiState.monthSummary.totalMinutes),
+                                        style = FastiMonoStyles.display,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
 
                                 HorizontalDivider(color = FastiTheme.colors.outlineVariant)
 
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     StatMiniMetric(
@@ -454,24 +452,27 @@ fun StatsScreen(
 
                                 val salary = uiState.salaryBreakdown
                                 if (uiState.hasSalaryConfigured && salary != null) {
+                                    val firstNet = salary.firstFortnight.estimatedNet.roundToLong().toDouble()
+                                    val secondNet = salary.secondFortnight.estimatedNet.roundToLong().toDouble()
+                                    val monthlyNet = firstNet + secondNet
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         SalaryPreviewColumn(
-                                            amount = SalaryCalculator.formatPesos(salary.monthly.estimatedNet),
+                                            amount = SalaryCalculator.formatPesos(monthlyNet),
                                             label = "Mensual",
                                             isPrimary = true,
                                             modifier = Modifier.weight(1f)
                                         )
                                         SalaryPreviewColumn(
-                                            amount = SalaryCalculator.formatPesos(salary.firstFortnight.estimatedNet),
+                                            amount = SalaryCalculator.formatPesos(firstNet),
                                             label = "Primera",
                                             isPrimary = false,
                                             modifier = Modifier.weight(1f)
                                         )
                                         SalaryPreviewColumn(
-                                            amount = SalaryCalculator.formatPesos(salary.secondFortnight.estimatedNet),
+                                            amount = SalaryCalculator.formatPesos(secondNet),
                                             label = "Segunda",
                                             isPrimary = false,
                                             modifier = Modifier.weight(1f)
@@ -789,79 +790,89 @@ fun StatsScreen(
 }
 
 @Composable
-private fun CompactFortnightBox(
+private fun FortnightSummaryTile(
     title: String,
+    rangeLabel: String,
     summary: PeriodSummary,
-    shareFraction: Float
+    isHighlighted: Boolean
 ) {
-    val clampedProgress = shareFraction.coerceIn(0f, 1f)
     val hasHours = summary.totalMinutes > 0L
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = FastiTheme.colors.surfaceContainerLow,
         border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            if (isHighlighted) {
+                Box(
+                    modifier = Modifier
+                        .width(3.5.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "· $rangeLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Text(
+                        text = "${summary.workedDays} trab. · ${summary.offDays} off",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
                 Text(
                     text = ShiftHoursCalculator.formatDuration(summary.totalMinutes),
-                    style = FastiMonoStyles.xSmall,
+                    style = FastiMonoStyles.large,
                     fontWeight = FontWeight.Bold,
-                    color = if (hasHours) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        isHighlighted -> MaterialTheme.colorScheme.primary
+                        hasHours -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     maxLines = 1,
                     softWrap = false
                 )
             }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(FastiTheme.colors.surfaceContainerHigh)
-            ) {
-                if (clampedProgress > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(clampedProgress)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
-            }
-
-            Text(
-                text = "${summary.workedDays} trab. · ${summary.offDays} off",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }

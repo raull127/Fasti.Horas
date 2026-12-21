@@ -45,8 +45,8 @@ class SalaryPreferences(context: Context) {
             nightHourlyRate = readDouble(KEY_NIGHT_HOURLY_RATE, SalaryConfig.DEFAULT_NIGHT_HOURLY_RATE),
             holidayExtraPercent = readDouble(KEY_HOLIDAY_EXTRA_PERCENT, SalaryConfig.DEFAULT_HOLIDAY_EXTRA_PERCENT),
             attendanceEnabled = prefs.getBoolean(KEY_ATTENDANCE_ENABLED, true),
-            seniorityPercent = readDouble(KEY_SENIORITY_PERCENT, 0.0),
-            deductionsPercent = readDouble(KEY_DEDUCTIONS_PERCENT, 0.0),
+            seniorityPercent = readDouble(KEY_SENIORITY_PERCENT, SalaryConfig.DEFAULT_SENIORITY_PERCENT),
+            deductionsPercent = readDouble(KEY_DEDUCTIONS_PERCENT, SalaryConfig.DEFAULT_DEDUCTIONS_PERCENT),
             country = HolidayCountry.fromCode(prefs.getString(KEY_COUNTRY_CODE, HolidayCountry.ARGENTINA.code)),
             customHolidayDates = readDateSet(KEY_CUSTOM_HOLIDAYS),
             excludedHolidayDates = readDateSet(KEY_EXCLUDED_HOLIDAYS)

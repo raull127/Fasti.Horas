@@ -89,6 +89,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.compose.material3.ButtonDefaults
+
 
 private val weekDayHeaders = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 
@@ -105,7 +107,7 @@ fun CalendarScreen(
 
     val spanishLocale = remember { Locale.forLanguageTag("es-AR") }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", spanishLocale) }
-    val fullDateFormatter = remember { DateTimeFormatter.ofPattern("EEEE d 'de' MMM, yyyy", spanishLocale) }
+    val fullDateFormatter = remember { DateTimeFormatter.ofPattern("EEEE - dd/MM", spanishLocale) }
     val shortDateFormatter = remember { DateTimeFormatter.ofPattern("EEE d MMM", spanishLocale) }
     val today = remember { LocalDate.now() }
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -669,6 +671,26 @@ private fun SelectedDayDetailCard(
         else -> "Pasado"
     }
 
+    val isDark = FastiTheme.colors.isDark
+    val tonalButtonContainer = if (isDark) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val tonalButtonBorder = MaterialTheme.colorScheme.primary.copy(
+        alpha = if (isDark) 0.48f else 0.40f
+    )
+    val tonalButtonContent = if (isDark) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        FastiTheme.colors.onWorkedContainer
+    }
+    val neutralButtonContainer = if (isDark) {
+        FastiTheme.colors.surfaceContainerHigh.copy(alpha = 0.55f)
+    } else {
+        FastiTheme.colors.surfaceContainerLow
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -719,11 +741,7 @@ private fun SelectedDayDetailCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (isToday) {
-                            if (FastiTheme.colors.isDark) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                FastiTheme.colors.onWorkedContainer
-                            }
+                            tonalButtonContent
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -783,48 +801,23 @@ private fun SelectedDayDetailCard(
                 )
             }
 
-            DayNoteBox(
-                note = note,
-                onClick = onEditNoteClick
-            )
-
-            HorizontalDivider(color = FastiTheme.colors.outlineVariant)
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = onEditClick,
-                    shape = RoundedCornerShape(999.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(0.58f)
-                        .height(46.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Editar horario",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
                 OutlinedButton(
                     onClick = onOpenTeamClick,
                     shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = tonalButtonContainer,
+                        contentColor = tonalButtonContent
+                    ),
+                    border = BorderStroke(1.dp, tonalButtonBorder),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(0.42f)
-                        .height(46.dp)
+                        .weight(1f)
+                        .height(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Groups,
@@ -834,13 +827,45 @@ private fun SelectedDayDetailCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Ver equipo",
-                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                OutlinedButton(
+                    onClick = onEditClick,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = neutralButtonContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Editar",
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
+
+            HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+
+            DayNoteBox(
+                note = note,
+                onClick = onEditNoteClick
+            )
         }
     }
 }
@@ -871,18 +896,19 @@ private fun DayNoteBox(
     note: String?,
     onClick: () -> Unit
 ) {
+    val shape = RoundedCornerShape(if (note.isNullOrBlank()) 999.dp else 16.dp)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        shape = shape,
         color = FastiTheme.colors.surfaceContainerLow,
         border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
     ) {
         DayNoteContent(
             note = note,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
         )
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,11 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -67,7 +69,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.graficasbk.app.domain.calculator.SalaryBreakdown
 import com.graficasbk.app.domain.calculator.SalaryCalculator
+import com.graficasbk.app.domain.calculator.SalaryConfig
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
 import com.graficasbk.app.ui.components.AtmosphericGlowBox
 import com.graficasbk.app.ui.components.GlowIntensity
@@ -77,6 +81,7 @@ import com.graficasbk.app.ui.theme.FastiTheme
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToLong
 
 private fun formatEditableNumber(value: Double): String {
     if (value <= 0.0) return "0"
@@ -146,6 +151,8 @@ fun SalaryCalculatorScreen(
     var holidayPercentText by remember { mutableStateOf("") }
     var seniorityPercentText by remember { mutableStateOf("") }
     var deductionsPercentText by remember { mutableStateOf("") }
+    var showCalculationDetail by remember { mutableStateOf(false) }
+    var showAdvancedVariables by remember { mutableStateOf(false) }
     var showHolidayDaysEditor by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.isLoading) {
@@ -175,17 +182,12 @@ fun SalaryCalculatorScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
                 title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Cálculo de Salario",
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = "Cálculo de Salario",
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
@@ -196,35 +198,29 @@ fun SalaryCalculatorScreen(
                     }
                 },
                 actions = {
-                    if (!uiState.isLoading && uiState.hasProfile && uiState.selectedMonth != currentMonth) {
-                        Surface(
-                            onClick = { viewModel.goToCurrentMonth() },
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                            ),
-                            modifier = Modifier.padding(end = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
+                    if (!uiState.isLoading && uiState.hasProfile) {
+                        if (uiState.selectedMonth != currentMonth) {
+                            IconButton(onClick = { viewModel.goToCurrentMonth() }) {
                                 Icon(
                                     imageVector = Icons.Outlined.Today,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "Mes actual",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    contentDescription = "Volver al mes actual",
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
+                        }
+                        Button(
+                            onClick = { viewModel.saveConfig() },
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .height(36.dp)
+                        ) {
+                            Text(
+                                text = "Guardar",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 },
@@ -250,6 +246,12 @@ fun SalaryCalculatorScreen(
                     val monthly = breakdown.monthly
                     val first = breakdown.firstFortnight
                     val second = breakdown.secondFortnight
+
+                    // Totales quincenales redondeados y su suma exacta para el Total Neto Mensual
+                    val firstNetDisplay = first.estimatedNet.roundToLong().toDouble()
+                    val secondNetDisplay = second.estimatedNet.roundToLong().toDouble()
+                    val monthlyNetDisplay = firstNetDisplay + secondNetDisplay
+
                     val monthTitle = uiState.selectedMonth
                         .format(monthFormatter)
                         .replaceFirstChar { it.titlecase(spanishLocale) }
@@ -286,7 +288,301 @@ fun SalaryCalculatorScreen(
                             }
                         }
 
-                        // 2) Tarjeta Estimado mensual + 1.ª y 2.ª Quincena
+                        // 2) Tarjeta desplegable de Valor por hora + resto de variables (arriba)
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                // Siempre visible a primera vista: Valor por hora
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "Valor por hora",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    SalaryRateInputBox(
+                                        value = hourlyRateText,
+                                        placeholder = "0",
+                                        suffix = "/ hora",
+                                        onValueChange = { raw ->
+                                            val clean = sanitizeDecimalInput(raw)
+                                            hourlyRateText = clean
+                                            viewModel.updateHourlyRate(parseEditableDouble(clean))
+                                        }
+                                    )
+                                }
+
+                                // Botón desplegable para el resto de las variables
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = FastiTheme.colors.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { showAdvancedVariables = !showAdvancedVariables }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Tune,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Text(
+                                                text = if (showAdvancedVariables) {
+                                                    "Ocultar adicionales y descuentos"
+                                                } else {
+                                                    "Más variables (nocturnas, feriados, descuentos)"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (showAdvancedVariables) {
+                                                Icons.Outlined.ExpandLess
+                                            } else {
+                                                Icons.Outlined.ExpandMore
+                                            },
+                                            contentDescription = "Mostrar u ocultar variables",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = showAdvancedVariables) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                        HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+
+                                        // Valor hora nocturna (21:00 a 06:00)
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = "Valor hora nocturna (21:00–06:00)",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = if (monthly.nightMinutes > 0L) {
+                                                        "Detectadas este mes: ${ShiftHoursCalculator.formatDuration(monthly.nightMinutes)} nocturnas"
+                                                    } else {
+                                                        "Adicional por cada hora trabajada entre 21h y 6h"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            SalaryRateInputBox(
+                                                value = nightRateText,
+                                                placeholder = "736,33",
+                                                suffix = "/ hora noct.",
+                                                onValueChange = { raw ->
+                                                    val clean = sanitizeDecimalInput(raw)
+                                                    nightRateText = clean
+                                                    viewModel.updateNightHourlyRate(parseEditableDouble(clean))
+                                                }
+                                            )
+                                        }
+
+                                        HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+
+                                        // Recargo por feriados (editable en %, sin switch, default 150%)
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            SalaryPercentRow(
+                                                title = "Recargo por feriados",
+                                                subtitle = "Extra sobre hora normal (${config.country.displayName})",
+                                                signPrefix = "+",
+                                                value = holidayPercentText,
+                                                onValueChange = { raw ->
+                                                    val clean = sanitizeDecimalInput(raw, maxDigitsBeforeSep = 3)
+                                                    holidayPercentText = clean
+                                                    viewModel.updateHolidayExtraPercent(parseEditableDouble(clean))
+                                                }
+                                            )
+
+                                            if (breakdown.workedDatesInMonth.isNotEmpty()) {
+                                                val holidayWorkedCount = monthly.holidayWorkedDays
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = FastiTheme.colors.surfaceContainerLow,
+                                                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .clickable { showHolidayDaysEditor = !showHolidayDaysEditor }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            modifier = Modifier.weight(1f)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.CalendarMonth,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                            Text(
+                                                                text = when (holidayWorkedCount) {
+                                                                    0 -> "0 feriados trabajados · Tocar para ajustar"
+                                                                    1 -> "1 feriado trabajado (${ShiftHoursCalculator.formatDuration(monthly.holidayMinutes)})"
+                                                                    else -> "$holidayWorkedCount feriados trabajados (${ShiftHoursCalculator.formatDuration(monthly.holidayMinutes)})"
+                                                                },
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                        Icon(
+                                                            imageVector = if (showHolidayDaysEditor) {
+                                                                Icons.Outlined.ExpandLess
+                                                            } else {
+                                                                Icons.Outlined.ExpandMore
+                                                            },
+                                                            contentDescription = "Ajustar feriados del mes",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+
+                                                AnimatedVisibility(visible = showHolidayDaysEditor) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        Text(
+                                                            text = "Tocá tus días trabajados para marcar o quitar feriados (ej. puentes):",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                        FlowRow(
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            breakdown.workedDatesInMonth.forEach { date ->
+                                                                val isHoliday = date in breakdown.effectiveHolidays
+                                                                val dayLabel = date.format(shortDayFormatter)
+                                                                    .replaceFirstChar { it.titlecase(spanishLocale) }
+                                                                FilterChip(
+                                                                    selected = isHoliday,
+                                                                    onClick = { viewModel.toggleHolidayDate(date) },
+                                                                    label = {
+                                                                        Text(
+                                                                            text = dayLabel,
+                                                                            style = MaterialTheme.typography.labelSmall
+                                                                        )
+                                                                    },
+                                                                    colors = FilterChipDefaults.filterChipColors(
+                                                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                                        selectedLabelColor = if (FastiTheme.colors.isDark) {
+                                                                            MaterialTheme.colorScheme.primary
+                                                                        } else {
+                                                                            FastiTheme.colors.onWorkedContainer
+                                                                        }
+                                                                    )
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Presentismo (Switch)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Presentismo",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "Suma 14% sobre el subtotal bruto",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Switch(
+                                                checked = config.attendanceEnabled,
+                                                onCheckedChange = { viewModel.updateAttendanceEnabled(it) },
+                                                colors = SwitchDefaults.colors(
+                                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    uncheckedBorderColor = FastiTheme.colors.outlineVariant
+                                                )
+                                            )
+                                        }
+
+                                        // Antigüedad (+ %)
+                                        SalaryPercentRow(
+                                            title = "Antigüedad",
+                                            subtitle = "Adicional por años trabajados",
+                                            signPrefix = "+",
+                                            value = seniorityPercentText,
+                                            onValueChange = { raw ->
+                                                val clean = sanitizeDecimalInput(raw, maxDigitsBeforeSep = 3)
+                                                seniorityPercentText = clean
+                                                viewModel.updateSeniorityPercent(parseEditableDouble(clean))
+                                            }
+                                        )
+
+                                        // Descuentos (- %)
+                                        SalaryPercentRow(
+                                            title = "Descuentos",
+                                            subtitle = "Aportes o retenciones",
+                                            signPrefix = "-",
+                                            value = deductionsPercentText,
+                                            onValueChange = { raw ->
+                                                val clean = sanitizeDecimalInput(raw, maxDigitsBeforeSep = 3)
+                                                deductionsPercentText = clean
+                                                viewModel.updateDeductionsPercent(parseEditableDouble(clean))
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3) Tarjeta Estimado mensual + 1.ª y 2.ª Quincena + Detalle del cálculo desplegable
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -312,7 +608,7 @@ fun SalaryCalculatorScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = SalaryCalculator.formatPesos(monthly.estimatedNet),
+                                            text = SalaryCalculator.formatPesos(monthlyNetDisplay),
                                             style = FastiMonoStyles.display,
                                             color = MaterialTheme.colorScheme.primary,
                                             maxLines = 1,
@@ -351,367 +647,120 @@ fun SalaryCalculatorScreen(
                                 ) {
                                     SalaryFortnightTile(
                                         title = "Primera Quincena",
-                                        amountText = SalaryCalculator.formatPesos(first.estimatedNet),
+                                        amountText = SalaryCalculator.formatPesos(firstNetDisplay),
                                         hoursText = "${ShiftHoursCalculator.formatDuration(first.totalMinutes)} trabajadas",
                                         modifier = Modifier.weight(1f)
                                     )
                                     SalaryFortnightTile(
                                         title = "Segunda Quincena",
-                                        amountText = SalaryCalculator.formatPesos(second.estimatedNet),
+                                        amountText = SalaryCalculator.formatPesos(secondNetDisplay),
                                         hoursText = "${ShiftHoursCalculator.formatDuration(second.totalMinutes)} trabajadas",
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                            }
-                        }
 
-                        // 3) Tarjeta de Parámetros editables
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                // Valor por hora
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = "Valor por hora",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    SalaryRateInputBox(
-                                        value = hourlyRateText,
-                                        placeholder = "0",
-                                        suffix = "/ hora",
-                                        onValueChange = { raw ->
-                                            val clean = sanitizeDecimalInput(raw)
-                                            hourlyRateText = clean
-                                            viewModel.updateHourlyRate(parseEditableDouble(clean))
+                                // Botón desplegable "Detalle del cálculo" integrado en esta tarjeta
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = FastiTheme.colors.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { showCalculationDetail = !showCalculationDetail }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.ReceiptLong,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                            Text(
+                                                text = "Detalle del cálculo",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
-                                    )
-                                }
-
-                                // Valor hora nocturna (21:00 a 06:00)
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "Valor hora nocturna (21:00–06:00)",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = if (monthly.nightMinutes > 0L) {
-                                                "Detectadas este mes: ${ShiftHoursCalculator.formatDuration(monthly.nightMinutes)} nocturnas"
+                                        Icon(
+                                            imageVector = if (showCalculationDetail) {
+                                                Icons.Outlined.ExpandLess
                                             } else {
-                                                "Adicional por cada hora trabajada entre 21h y 6h"
+                                                Icons.Outlined.ExpandMore
                                             },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            contentDescription = "Mostrar u ocultar detalle del cálculo",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
-                                    SalaryRateInputBox(
-                                        value = nightRateText,
-                                        placeholder = "736,33",
-                                        suffix = "/ hora noct.",
-                                        onValueChange = { raw ->
-                                            val clean = sanitizeDecimalInput(raw)
-                                            nightRateText = clean
-                                            viewModel.updateNightHourlyRate(parseEditableDouble(clean))
-                                        }
-                                    )
                                 }
 
-                                HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+                                AnimatedVisibility(visible = showCalculationDetail) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        HorizontalDivider(color = FastiTheme.colors.outlineVariant)
 
-                                // Recargo por feriados (editable en %, sin switch, default 150%)
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SalaryPercentRow(
-                                        title = "Recargo por feriados",
-                                        subtitle = "Extra sobre hora normal (${config.country.displayName})",
-                                        signPrefix = "+",
-                                        value = holidayPercentText,
-                                        onValueChange = { raw ->
-                                            val clean = sanitizeDecimalInput(raw, maxDigitsBeforeSep = 3)
-                                            holidayPercentText = clean
-                                            viewModel.updateHolidayExtraPercent(parseEditableDouble(clean))
-                                        }
-                                    )
+                                        FortnightDetailSection(
+                                            title = "Primera Quincena",
+                                            totalLabel = "Total Primera Quincena",
+                                            breakdown = first,
+                                            netDisplay = firstNetDisplay,
+                                            config = config
+                                        )
 
-                                    if (breakdown.workedDatesInMonth.isNotEmpty()) {
-                                        val holidayWorkedCount = monthly.holidayWorkedDays
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = FastiTheme.colors.surfaceContainerLow,
-                                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable { showHolidayDaysEditor = !showHolidayDaysEditor }
+                                        HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+
+                                        FortnightDetailSection(
+                                            title = "Segunda Quincena",
+                                            totalLabel = "Total Segunda Quincena",
+                                            breakdown = second,
+                                            netDisplay = secondNetDisplay,
+                                            config = config
+                                        )
+
+                                        HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    modifier = Modifier.weight(1f)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.CalendarMonth,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    Text(
-                                                        text = when (holidayWorkedCount) {
-                                                            0 -> "0 feriados trabajados · Tocar para ajustar"
-                                                            1 -> "1 feriado trabajado (${ShiftHoursCalculator.formatDuration(monthly.holidayMinutes)})"
-                                                            else -> "$holidayWorkedCount feriados trabajados (${ShiftHoursCalculator.formatDuration(monthly.holidayMinutes)})"
-                                                        },
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Icon(
-                                                    imageVector = if (showHolidayDaysEditor) {
-                                                        Icons.Outlined.ExpandLess
-                                                    } else {
-                                                        Icons.Outlined.ExpandMore
-                                                    },
-                                                    contentDescription = "Ajustar feriados del mes",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-
-                                        AnimatedVisibility(visible = showHolidayDaysEditor) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Tocá tus días trabajados para marcar o quitar feriados (ej. puentes):",
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    text = "Total neto mensual",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "${SalaryCalculator.formatPesos(firstNetDisplay)} + ${SalaryCalculator.formatPesos(secondNetDisplay)}",
+                                                    style = FastiMonoStyles.xSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
-                                                FlowRow(
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    breakdown.workedDatesInMonth.forEach { date ->
-                                                        val isHoliday = date in breakdown.effectiveHolidays
-                                                        val dayLabel = date.format(shortDayFormatter)
-                                                            .replaceFirstChar { it.titlecase(spanishLocale) }
-                                                        FilterChip(
-                                                            selected = isHoliday,
-                                                            onClick = { viewModel.toggleHolidayDate(date) },
-                                                            label = {
-                                                                Text(
-                                                                    text = dayLabel,
-                                                                    style = MaterialTheme.typography.labelSmall
-                                                                )
-                                                            },
-                                                            colors = FilterChipDefaults.filterChipColors(
-                                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                                selectedLabelColor = if (FastiTheme.colors.isDark) {
-                                                                    MaterialTheme.colorScheme.primary
-                                                                } else {
-                                                                    FastiTheme.colors.onWorkedContainer
-                                                                }
-                                                            )
-                                                        )
-                                                    }
-                                                }
                                             }
+                                            Text(
+                                                text = SalaryCalculator.formatPesos(monthlyNetDisplay),
+                                                style = FastiMonoStyles.medium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
                                         }
                                     }
                                 }
-
-                                // Presentismo (Switch)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .padding(end = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = "Presentismo",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "Suma 14% sobre el subtotal bruto mensual",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Switch(
-                                        checked = config.attendanceEnabled,
-                                        onCheckedChange = { viewModel.updateAttendanceEnabled(it) },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                            uncheckedBorderColor = FastiTheme.colors.outlineVariant
-                                        )
-                                    )
-                                }
-
-                                // Antigüedad (+ %)
-                                SalaryPercentRow(
-                                    title = "Antigüedad",
-                                    subtitle = "Adicional por años trabajados",
-                                    signPrefix = "+",
-                                    value = seniorityPercentText,
-                                    onValueChange = { raw ->
-                                        val clean = sanitizeDecimalInput(raw, maxDigitsBeforeSep = 3)
-                                        seniorityPercentText = clean
-                                        viewModel.updateSeniorityPercent(parseEditableDouble(clean))
-                                    }
-                                )
-
-                                // Descuentos (- %)
-                                SalaryPercentRow(
-                                    title = "Descuentos",
-                                    subtitle = "Aportes o retenciones mensuales",
-                                    signPrefix = "-",
-                                    value = deductionsPercentText,
-                                    onValueChange = { raw ->
-                                        val clean = sanitizeDecimalInput(raw, maxDigitsBeforeSep = 3)
-                                        deductionsPercentText = clean
-                                        viewModel.updateDeductionsPercent(parseEditableDouble(clean))
-                                    }
-                                )
                             }
-                        }
-
-                        // 4) Tarjeta Detalle del cálculo
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = "Detalle del cálculo",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-
-                                HorizontalDivider(color = FastiTheme.colors.outlineVariant)
-
-                                val rateDisplay = SalaryCalculator.formatRate(config.hourlyRate)
-                                SalaryDetailRow(
-                                    label = "Primera Quincena (${ShiftHoursCalculator.formatDuration(first.totalMinutes)} × $rateDisplay)",
-                                    amount = SalaryCalculator.formatPesos(first.basePay),
-                                    amountColor = MaterialTheme.colorScheme.onSurface
-                                )
-                                SalaryDetailRow(
-                                    label = "Segunda Quincena (${ShiftHoursCalculator.formatDuration(second.totalMinutes)} × $rateDisplay)",
-                                    amount = SalaryCalculator.formatPesos(second.basePay),
-                                    amountColor = MaterialTheme.colorScheme.onSurface
-                                )
-
-                                if (monthly.nightMinutes > 0L && config.nightHourlyRate > 0.0) {
-                                    SalaryDetailRow(
-                                        label = "Horas nocturnas (${ShiftHoursCalculator.formatDuration(monthly.nightMinutes)} × ${SalaryCalculator.formatRate(config.nightHourlyRate)})",
-                                        amount = "+${SalaryCalculator.formatPesos(monthly.nightBonus)}",
-                                        amountColor = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-
-                                if (monthly.holidayMinutes > 0L && monthly.holidayBonus > 0.0) {
-                                    SalaryDetailRow(
-                                        label = "Feriados (${ShiftHoursCalculator.formatDuration(monthly.holidayMinutes)} · +${SalaryCalculator.formatPercent(config.holidayExtraPercent)})",
-                                        amount = "+${SalaryCalculator.formatPesos(monthly.holidayBonus)}",
-                                        amountColor = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-
-                                if (monthly.seniorityBonus > 0.0) {
-                                    SalaryDetailRow(
-                                        label = "Antigüedad (+${SalaryCalculator.formatPercent(config.seniorityPercent)})",
-                                        amount = "+${SalaryCalculator.formatPesos(monthly.seniorityBonus)}",
-                                        amountColor = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-
-                                if (config.attendanceEnabled) {
-                                    SalaryDetailRow(
-                                        label = "Presentismo (+${SalaryCalculator.formatPercent(config.attendancePercent)})",
-                                        amount = "+${SalaryCalculator.formatPesos(monthly.attendanceBonus)}",
-                                        amountColor = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-
-                                if (monthly.deductionsAmount > 0.0) {
-                                    SalaryDetailRow(
-                                        label = "Descuentos (-${SalaryCalculator.formatPercent(config.deductionsPercent)})",
-                                        amount = "-${SalaryCalculator.formatPesos(monthly.deductionsAmount)}",
-                                        amountColor = MaterialTheme.colorScheme.error
-                                    )
-                                }
-
-                                HorizontalDivider(color = FastiTheme.colors.outlineVariant)
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Total neto estimado",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = SalaryCalculator.formatPesos(monthly.estimatedNet),
-                                        style = FastiMonoStyles.medium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-
-                        // 5) Botón Guardar
-                        Button(
-                            onClick = { viewModel.saveConfig() },
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Guardar",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -726,6 +775,93 @@ fun SalaryCalculatorScreen(
                 .align(Alignment.BottomCenter)
                 .padding(16.dp)
         )
+    }
+}
+
+@Composable
+private fun FortnightDetailSection(
+    title: String,
+    totalLabel: String,
+    breakdown: SalaryBreakdown,
+    netDisplay: Double,
+    config: SalaryConfig
+) {
+    val rateDisplay = SalaryCalculator.formatRate(config.hourlyRate)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        SalaryDetailRow(
+            label = "Horas normales (${ShiftHoursCalculator.formatDuration(breakdown.totalMinutes)} × $rateDisplay)",
+            amount = SalaryCalculator.formatPesos(breakdown.basePay),
+            amountColor = MaterialTheme.colorScheme.onSurface
+        )
+
+        if (breakdown.nightMinutes > 0L && config.nightHourlyRate > 0.0) {
+            SalaryDetailRow(
+                label = "Horas nocturnas (${ShiftHoursCalculator.formatDuration(breakdown.nightMinutes)} × ${SalaryCalculator.formatRate(config.nightHourlyRate)})",
+                amount = "+${SalaryCalculator.formatPesos(breakdown.nightBonus)}",
+                amountColor = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        if (breakdown.holidayMinutes > 0L && breakdown.holidayBonus > 0.0) {
+            SalaryDetailRow(
+                label = "Feriados (${ShiftHoursCalculator.formatDuration(breakdown.holidayMinutes)} · +${SalaryCalculator.formatPercent(config.holidayExtraPercent)})",
+                amount = "+${SalaryCalculator.formatPesos(breakdown.holidayBonus)}",
+                amountColor = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        if (breakdown.seniorityBonus > 0.0) {
+            SalaryDetailRow(
+                label = "Antigüedad (+${SalaryCalculator.formatPercent(config.seniorityPercent)})",
+                amount = "+${SalaryCalculator.formatPesos(breakdown.seniorityBonus)}",
+                amountColor = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        if (config.attendanceEnabled && breakdown.totalMinutes > 0L) {
+            SalaryDetailRow(
+                label = "Presentismo (+${SalaryCalculator.formatPercent(config.attendancePercent)})",
+                amount = "+${SalaryCalculator.formatPesos(breakdown.attendanceBonus)}",
+                amountColor = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        if (breakdown.deductionsAmount > 0.0) {
+            SalaryDetailRow(
+                label = "Descuentos (-${SalaryCalculator.formatPercent(config.deductionsPercent)})",
+                amount = "-${SalaryCalculator.formatPesos(breakdown.deductionsAmount)}",
+                amountColor = MaterialTheme.colorScheme.error
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = totalLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = SalaryCalculator.formatPesos(netDisplay),
+                style = FastiMonoStyles.small,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
 

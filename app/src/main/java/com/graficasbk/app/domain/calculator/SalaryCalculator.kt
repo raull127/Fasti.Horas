@@ -19,8 +19,8 @@ data class SalaryConfig(
     val holidayExtraPercent: Double = DEFAULT_HOLIDAY_EXTRA_PERCENT,
     val attendanceEnabled: Boolean = true,
     val attendancePercent: Double = DEFAULT_ATTENDANCE_PERCENT,
-    val seniorityPercent: Double = 0.0,
-    val deductionsPercent: Double = 0.0,
+    val seniorityPercent: Double = DEFAULT_SENIORITY_PERCENT,
+    val deductionsPercent: Double = DEFAULT_DEDUCTIONS_PERCENT,
     val country: HolidayCountry = HolidayCountry.ARGENTINA,
     val customHolidayDates: Set<LocalDate> = emptySet(),
     val excludedHolidayDates: Set<LocalDate> = emptySet()
@@ -29,6 +29,8 @@ data class SalaryConfig(
         const val DEFAULT_NIGHT_HOURLY_RATE = 736.33
         const val DEFAULT_HOLIDAY_EXTRA_PERCENT = 150.0
         const val DEFAULT_ATTENDANCE_PERCENT = 14.0
+        const val DEFAULT_SENIORITY_PERCENT = 3.0
+        const val DEFAULT_DEDUCTIONS_PERCENT = 21.0
     }
 }
 
