@@ -119,6 +119,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import com.graficasbk.app.ui.screens.stats.SalaryCalculatorScreen
+import com.graficasbk.app.ui.screens.stats.SalaryCalculatorViewModel
+
+
+
 
 private sealed interface AuthSessionState {
     data object Loading : AuthSessionState
@@ -224,6 +229,8 @@ private fun AuthenticatedAppScaffold(
     val notificationPreferences = app.notificationPreferences
     val themePreferences = app.themePreferences
     val onboardingPreferences = app.onboardingPreferences
+    val salaryPreferences = app.salaryPreferences
+    val dayNotesPreferences = app.dayNotesPreferences
     val scheduleRecognizer = app.scheduleRecognizer
 
     val navController = rememberNavController()
@@ -536,7 +543,11 @@ private fun AuthenticatedAppScaffold(
                         }
                         composable<AppRoute.Calendar> {
                             val calendarViewModel: CalendarViewModel = viewModel(
-                                factory = CalendarViewModel.factory(repository)
+                                factory = CalendarViewModel.factory(
+                                    repository = repository,
+                                    dayNotesPreferences = dayNotesPreferences,
+                                    salaryPreferences = salaryPreferences
+                                )
                             )
                             CalendarScreen(
                                 viewModel = calendarViewModel,
@@ -605,7 +616,7 @@ private fun AuthenticatedAppScaffold(
 
                         composable<AppRoute.Stats> {
                             val statsViewModel: StatsViewModel = viewModel(
-                                factory = StatsViewModel.factory(repository)
+                                factory = StatsViewModel.factory(repository, salaryPreferences)
                             )
                             StatsScreen(
                                 viewModel = statsViewModel,
@@ -617,11 +628,31 @@ private fun AuthenticatedAppScaffold(
                                 onNavigateToSavedSchedules = {
                                     navController.navigate(AppRoute.SavedSchedules)
                                 },
+                                onNavigateToSalaryCalculator = { yearMonthIso ->
+                                    navController.navigate(
+                                        AppRoute.SalaryCalculator(initialYearMonthIso = yearMonthIso)
+                                    )
+                                },
                                 onNavigateBack = {
                                     navController.popBackStack()
                                 }
                             )
                         }
+                        composable<AppRoute.SalaryCalculator> { entry ->
+                            val route = entry.toRoute<AppRoute.SalaryCalculator>()
+                            val salaryViewModel: SalaryCalculatorViewModel = viewModel(
+                                factory = SalaryCalculatorViewModel.factory(
+                                    repository = repository,
+                                    salaryPreferences = salaryPreferences,
+                                    initialYearMonthIso = route.initialYearMonthIso
+                                )
+                            )
+                            SalaryCalculatorScreen(
+                                viewModel = salaryViewModel,
+                                onNavigateBack = { navController.popBackStack() }
+                            )
+                        }
+
                         composable<AppRoute.SavedSchedules> {
                             SavedSchedulesScreen(
                                 repository = repository,

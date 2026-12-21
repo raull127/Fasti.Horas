@@ -110,6 +110,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
+import androidx.compose.ui.res.painterResource
+import com.graficasbk.app.R
 
 data class PendingScannedPage(
     val pageId: String = UUID.randomUUID().toString(),
@@ -1033,22 +1035,23 @@ private fun ReviewEmployeeCompactRow(
         }
 
         // Columna horario + horas (con "!!" rojo a la izquierda si trabaja 9 horas o más)
+        // Columna horario + pala + horas (aviso rojo "!!" + pala roja si trabaja 10 horas o más)
         if (isWorking) {
             val start = row.startTime?.format(timeFormatter) ?: "??:??"
             val end = row.endTime?.format(timeFormatter) ?: "??:??"
-            val durationMinutes = if (row.startTime != null && row.endTime != null) {
-                row.durationMinutes()
-            } else {
-                0L
-            }
-            val durationLabel = if (row.startTime != null && row.endTime != null) {
+            val hasBothTimes = row.startTime != null && row.endTime != null
+            val durationMinutes = if (hasBothTimes) row.durationMinutes() else 0L
+            val durationLabel = if (hasBothTimes) {
                 ShiftHoursCalculator.formatDuration(durationMinutes)
             } else {
                 "?"
             }
-            val isLongShift = row.startTime != null &&
-                    row.endTime != null &&
-                    durationMinutes >= 9L * 60L
+            val isLongShift = hasBothTimes && durationMinutes >= 10L * 60L
+            val durationTint = if (isLongShift) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
@@ -1065,7 +1068,7 @@ private fun ReviewEmployeeCompactRow(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     if (isLongShift) {
                         Text(
@@ -1077,10 +1080,19 @@ private fun ReviewEmployeeCompactRow(
                             softWrap = false
                         )
                     }
+                    if (hasBothTimes) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_shovel_solid),
+                            contentDescription = null,
+                            tint = durationTint,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                     Text(
                         text = durationLabel,
                         style = FastiMonoStyles.xSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (isLongShift) FontWeight.SemiBold else FontWeight.Normal,
+                        color = durationTint,
                         maxLines = 1
                     )
                 }

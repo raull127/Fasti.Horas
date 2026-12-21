@@ -85,6 +85,21 @@ import kotlin.math.roundToInt
 // Texto plano estático (1 sola constante, 0 I/O, 0 parseo) — editable cuando definamos el detalle de cada versión
 
 private const val APP_CHANGELOG_TEXT = """
+v2.8
+• Equipo: nueva pastilla "Recargar" y botón Recargar en el visor de foto original para volver a escanear una planilla guardada.
+• Equipo: nuevo botón Re-escanear en el visor de graficas en foto para volver a analizar la planilla guardada y abrir Revisar planilla.
+• Mi Calendario: indicador amarillo de feriados (sincronizado con los ajustes de Cálculo de Salario) y nuevas notas diarias guardadas por usuario.
+• Editar horario: se reemplazó "Versión de planilla" por el campo "Tienda" (Cubre otra tienda opcional) para registrar o editar coberturas manualmente.
+• Respaldos .zip y escáner OCR corregidos: se conservan las tiendas a cubrir al exportar/importar .zip, se prioriza el horario asignado cuando el papel marca "Off" por error y se rescatan fechas cortadas verificando con el día de la semana impreso.
+• Gestión automática de espacio en fotos: al escanear nuevas planillas se limpian fotos internas con más de 60 días (sin borrar horarios) y al exportar .zip solo se incluyen fotos de hasta 30 días.
+
+v2.7
+• Nuevo Cálculo de Salario (BETA) en Datos: estimado mensual y por quincena con valor por hora, horas nocturnas (21:00–06:00) editables, recargo por feriados (+150% editable con calendario de Argentina precargado y ajuste manual de días), presentismo (+14% sobre subtotal bruto), antigüedad, descuentos y detalle completo.
+• Rediseño de Datos: tarjeta compacta con Total mensual + quincenas integradas, resumen de salario y bloque unificado de Compartir/Guardar + Gráficas Guardadas.
+• Revisar planilla renovada: botón Guardar arriba a la derecha, botón flotante para ver la foto escaneada, tarjeta de control con píldoras semánticas y nuevo ícono de pala (aviso rojo "!!" + pala al llegar a 10h o más).
+• Escáner OCR más preciso: corrige automáticamente lecturas de "11:00" cortadas como "1:00"/"01:00" en capturas con cuadrícula, sin afectar horarios nocturnos válidos.
+• Equipo: nuevo ícono de pala junto al encabezado HS en la tabla de horarios.
+
 v2.6
 • Carga directa de archivos .zip y .json desde WhatsApp o el explorador ("Abrir con Fasti Horas" y "Compartir"), con diálogo de confirmación antes de aplicar cambios.
 • Resplandor ambiental con animación orgánica suave y nueva opción en Opciones: Apariencia para activarlo o usar fondo liso.

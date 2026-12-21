@@ -598,4 +598,41 @@ class BkScheduleParserTest {
     }
 
 
+
+
+    @Test
+    fun parse_recoversTruncatedDayUsingWeekdayAndPrioritizesAssignedTimesOverOff() {
+        val lines = listOf(
+            token("Tienda: 19 - Local Centro", left = 20, top = 20),
+            // "21/12/2026" con el "1" leído como "/" -> debe rescatar 21/12/2026 porque es LUNES
+            token("Fecha de Gráfica: LUNES 2//12/2026", left = 20, top = 55),
+
+            token("Legajo", left = 20, top = 110),
+            token("Nombre y Apellido", left = 150, top = 110),
+            token("Trabaja", left = 440, top = 110),
+            token("Entrada", left = 540, top = 110),
+            token("Salida", left = 640, top = 110),
+            token("Tienda", left = 750, top = 110),
+            token("Firma", left = 960, top = 110),
+
+            // Papel dice "Off" pero tiene 12:00 - 19:30 y cubre otra tienda -> debe priorizar horario asignado
+            token("B00060", left = 20, top = 160),
+            token("PEREZ, MARIA", left = 150, top = 160),
+            token("Off", left = 440, top = 160),
+            token("12:00", left = 540, top = 160),
+            token("19:30", left = 640, top = 160),
+            token("35 - Local Sur", left = 750, top = 160)
+        )
+
+        val result = BkScheduleParser.parse(lines)
+
+        assertEquals(LocalDate.of(2026, 12, 21), result.detectedDate)
+        assertEquals(1, result.rows.size)
+        assertEquals(ShiftStatus.WORKING, result.rows[0].status)
+        assertEquals(LocalTime.of(12, 0), result.rows[0].startTime)
+        assertEquals(LocalTime.of(19, 30), result.rows[0].endTime)
+        assertEquals("35 - Local Sur", result.rows[0].coverStore)
+    }
+
+
 }

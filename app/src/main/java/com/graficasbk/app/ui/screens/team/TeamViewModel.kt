@@ -294,6 +294,54 @@ class TeamViewModel(
         )
     }
 
+    fun rescanSavedPhotoForSelectedDate() {
+        if (scanProgressText.value != null) return
+        val current = uiState.value
+        val photoFile = current.availableImageFile ?: run {
+            feedbackMessage.value = "Foto de planilla no disponible."
+            return
+        }
+        val originDate = current.selectedDate
+
+        viewModelScope.launch {
+            scanProgressText.value = "Re-escaneando planilla..."
+            try {
+                val parsed = runCatching {
+                    val lines = recognizer.recognizeLines(photoFile)
+                    BkScheduleParser.parse(lines)
+                }.getOrElse {
+                    ParsedScheduleResult(
+                        detectedDate = originDate,
+                        storeName = current.dailyMeta?.storeName.orEmpty(),
+                        scheduleVersion = 1,
+                        expectedAssignments = null,
+                        expectedTotalHours = null,
+                        rows = emptyList(),
+                        rawLineCount = 0,
+                        warnings = listOf("No se pudo ejecutar el OCR sobre esta foto.")
+                    )
+                }
+
+                reviewSession.value = ScanReviewSession(
+                    pages = listOf(
+                        PendingScannedPage(
+                            stagedImageFile = photoFile,
+                            selectedDate = parsed.detectedDate ?: originDate,
+                            dateDetectedByOcr = parsed.detectedDate != null,
+                            parsedResult = parsed,
+                            isStagedTempFile = false,
+                            replaceExistingDateShifts = true
+                        )
+                    ),
+                    activePageIndex = 0,
+                    originTeamDate = originDate
+                )
+            } finally {
+                scanProgressText.value = null
+            }
+        }
+    }
+
     fun analyzeScheduleImages(context: Context, uris: List<Uri>) {
         if (uris.isEmpty() || scanProgressText.value != null) return
 
@@ -443,6 +491,7 @@ class TeamViewModel(
         val session = reviewSession.value ?: return
         if (!session.allPagesHaveDate || session.isSaving) return
 
+        val hadScannedPhotos = session.pages.any { it.isStagedTempFile && it.stagedImageFile != null }
         val appContext = context.applicationContext
         val currentEntriesSnapshot = uiState.value.entries
         reviewSession.value = session.copy(isSaving = true)
@@ -539,6 +588,11 @@ class TeamViewModel(
 
                     savedDates.add(targetDate)
                     totalSavedShifts += shifts.size
+                }
+
+                // Limpiar fotos locales de planillas con más de 60 días (solo al escanear nuevas fotos)
+                if (hadScannedPhotos) {
+                    repository.purgeExpiredSchedulePhotos(appContext = appContext)
                 }
 
                 // Verificar regla legal de descanso (< 12h) y duración de jornada (> 12h o < 4h)

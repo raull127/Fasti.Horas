@@ -21,27 +21,30 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -263,7 +266,7 @@ fun ShiftEntryScreen(
                             )
                         }
 
-                        // 3. Horarios de Entrada y Salida (solo si Trabaja)
+                        // 3. Horarios de Entrada y Salida + Duración + Tienda (solo si Trabaja)
                         if (uiState.status == ShiftStatus.WORKING) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -361,57 +364,70 @@ fun ShiftEntryScreen(
                                     }
                                 }
                             }
-                        }
 
-                        // 4. Versión de planilla
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            // 4. Tarjeta Tienda (Cubre otra tienda opcional)
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Versión de planilla",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "Por si el local reimprimió cambios",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { viewModel.decrementVersion() },
-                                        enabled = uiState.scheduleVersion > 1
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Filled.Remove, contentDescription = "Reducir versión")
+                                        Icon(
+                                            imageVector = Icons.Outlined.Storefront,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "Tienda",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
-                                    Text(
-                                        text = "v${uiState.scheduleVersion}",
-                                        style = FastiMonoStyles.medium,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp)
+
+                                    OutlinedTextField(
+                                        value = uiState.coverStore,
+                                        onValueChange = { viewModel.updateCoverStore(it) },
+                                        placeholder = {
+                                            Text("Cubre otra tienda (Opcional)")
+                                        },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        trailingIcon = if (uiState.coverStore.isNotEmpty()) {
+                                            {
+                                                IconButton(onClick = { viewModel.updateCoverStore("") }) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Close,
+                                                        contentDescription = "Limpiar tienda",
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = FastiTheme.colors.surfaceContainerLow,
+                                            unfocusedContainerColor = FastiTheme.colors.surfaceContainerLow,
+                                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                            unfocusedBorderColor = FastiTheme.colors.outlineVariant
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
                                     )
-                                    IconButton(onClick = { viewModel.incrementVersion() }) {
-                                        Icon(Icons.Filled.Add, contentDescription = "Aumentar versión")
-                                    }
                                 }
                             }
                         }
 
                         Spacer(modifier = Modifier.height(4.dp))
 
-                        // 5. Botones de guardado
                         // 5. Botones de guardado
                         Button(
                             onClick = {
@@ -483,9 +499,14 @@ fun ShiftEntryScreen(
             .toInstant()
             .toEpochMilli()
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        val cleanDatePickerColors = DatePickerDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
 
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
+            colors = cleanDatePickerColors,
+            tonalElevation = 0.dp,
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -498,7 +519,7 @@ fun ShiftEntryScreen(
                         showDatePicker = false
                     }
                 ) {
-                    Text("Aceptar")
+                    Text("Aceptar", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -507,7 +528,10 @@ fun ShiftEntryScreen(
                 }
             }
         ) {
-            DatePicker(state = datePickerState)
+            DatePicker(
+                state = datePickerState,
+                colors = cleanDatePickerColors
+            )
         }
     }
 
@@ -535,6 +559,9 @@ fun ShiftEntryScreen(
     if (showDeleteConfirmation) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmation = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
             title = { Text("Eliminar horario") },
             text = {
                 Text("¿Querés eliminar el horario cargado para este día? El cambio quedará registrado en tu historial.")
@@ -550,7 +577,7 @@ fun ShiftEntryScreen(
                         }
                     }
                 ) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -695,13 +722,16 @@ private fun ShiftTimePickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(24.dp),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title)
+                Text(title, style = MaterialTheme.typography.titleLarge)
                 IconButton(onClick = { useKeyboardInput = !useKeyboardInput }) {
                     Icon(
                         imageVector = if (useKeyboardInput) Icons.Outlined.AccessTime else Icons.Outlined.Keyboard,
@@ -728,7 +758,7 @@ private fun ShiftTimePickerDialog(
                     onConfirm(LocalTime.of(timePickerState.hour, timePickerState.minute))
                 }
             ) {
-                Text("Aceptar")
+                Text("Aceptar", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

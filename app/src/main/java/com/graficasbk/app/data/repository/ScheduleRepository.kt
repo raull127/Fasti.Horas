@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.io.File
+import android.content.Context
 
 data class SavedScheduleDay(
     val date: LocalDate,
@@ -401,6 +402,38 @@ class ScheduleRepository(
 
     suspend fun clearDailyMetaImage(date: LocalDate) {
         dailyMetaDao.clearImagePath(date.toString())
+    }
+
+    suspend fun purgeExpiredSchedulePhotos(
+        appContext: Context,
+        maxAgeDays: Long = SchedulePhotoStorage.LOCAL_PHOTO_RETENTION_DAYS,
+        referenceDate: LocalDate = LocalDate.now()
+    ): Int {
+        val filesToDelete = mutableListOf<File>()
+        database.withTransaction {
+            val allMetas = dailyMetaDao.getAllMetas()
+            for (meta in allMetas) {
+                val path = meta.imageFilePath?.takeIf { it.isNotBlank() } ?: continue
+                val date = runCatching { LocalDate.parse(meta.dateIso) }.getOrNull() ?: continue
+                if (!SchedulePhotoStorage.isDateWithinRetention(date, maxAgeDays, referenceDate)) {
+                    filesToDelete.add(File(path))
+                    dailyMetaDao.clearImagePath(meta.dateIso)
+                }
+            }
+        }
+        return withContext(Dispatchers.IO) {
+            var deletedCount = 0
+            for (file in filesToDelete) {
+                if (file.exists() && runCatching { file.delete() }.getOrDefault(false)) {
+                    deletedCount++
+                }
+            }
+            deletedCount + SchedulePhotoStorage.purgeExpiredPhotosInDirectory(
+                directory = SchedulePhotoStorage.photosDirectory(appContext),
+                maxAgeDays = maxAgeDays,
+                referenceDate = referenceDate
+            )
+        }
     }
 
     suspend fun deleteTeamScheduleForDate(

@@ -27,6 +27,12 @@ object SchedulePhotoStorage {
     const val EXPORT_MAX_EDGE_PX = 1200
     const val EXPORT_JPEG_QUALITY = 60
 
+    const val LOCAL_PHOTO_RETENTION_DAYS = 60L
+
+    const val EXPORT_PHOTO_MAX_AGE_DAYS = 30L
+
+    private val PHOTO_FILE_DATE_REGEX = Regex("""^grafica_(\d{4}-\d{2}-\d{2})_.*\.jpg$""")
+
     fun photosDirectory(context: Context): File {
         val dir = File(context.filesDir, PHOTOS_FOLDER)
         if (!dir.exists()) {
@@ -195,6 +201,40 @@ object SchedulePhotoStorage {
                 }
             }
         }
+    }
+
+    fun isDateWithinRetention(
+        date: LocalDate,
+        maxAgeDays: Long,
+        referenceDate: LocalDate = LocalDate.now()
+    ): Boolean {
+        val cutoffDate = referenceDate.minusDays(maxAgeDays.coerceAtLeast(0L))
+        return !date.isBefore(cutoffDate)
+    }
+
+    fun extractDateFromPhotoFileName(fileName: String): LocalDate? {
+        val dateIso = PHOTO_FILE_DATE_REGEX.matchEntire(fileName)?.groupValues?.getOrNull(1)
+            ?: return null
+        return runCatching { LocalDate.parse(dateIso) }.getOrNull()
+    }
+
+    fun purgeExpiredPhotosInDirectory(
+        directory: File,
+        maxAgeDays: Long = LOCAL_PHOTO_RETENTION_DAYS,
+        referenceDate: LocalDate = LocalDate.now()
+    ): Int {
+        if (!directory.exists() || !directory.isDirectory) return 0
+        var deletedCount = 0
+        directory.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val photoDate = extractDateFromPhotoFileName(file.name) ?: return@forEach
+            if (!isDateWithinRetention(photoDate, maxAgeDays, referenceDate)) {
+                if (runCatching { file.delete() }.getOrDefault(false)) {
+                    deletedCount++
+                }
+            }
+        }
+        return deletedCount
     }
 
     private fun decodeAndCompressToFile(

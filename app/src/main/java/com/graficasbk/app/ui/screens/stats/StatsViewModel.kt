@@ -6,8 +6,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.graficasbk.app.data.export.ScheduleFileHelper
 import com.graficasbk.app.data.export.StagedScheduleImport
+import com.graficasbk.app.data.preferences.SalaryPreferences
 import com.graficasbk.app.data.repository.ScheduleRepository
 import com.graficasbk.app.data.storage.SchedulePhotoStorage
+import com.graficasbk.app.domain.calculator.MonthlySalaryBreakdown
+import com.graficasbk.app.domain.calculator.SalaryCalculator
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
 import com.graficasbk.app.domain.model.DailyScheduleMeta
 import com.graficasbk.app.domain.model.EmployeeProfile
@@ -40,6 +43,8 @@ data class StatsUiState(
     val monthSummary: PeriodSummary = PeriodSummary(0L, 0, 0),
     val firstFortnight: PeriodSummary = PeriodSummary(0L, 0, 0),
     val secondFortnight: PeriodSummary = PeriodSummary(0L, 0, 0),
+    val salaryBreakdown: MonthlySalaryBreakdown? = null,
+    val hasSalaryConfigured: Boolean = false,
     val pendingImport: StagedScheduleImport? = null,
     val isTransferBusy: Boolean = false,
     val feedbackMessage: String? = null
@@ -52,14 +57,33 @@ data class StatsUiState(
         }
 }
 
+private data class StatsTransferUiState(
+    val pendingImport: StagedScheduleImport?,
+    val feedbackMessage: String?,
+    val isTransferBusy: Boolean
+)
+
 class StatsViewModel(
-    private val repository: ScheduleRepository
+    private val repository: ScheduleRepository,
+    private val salaryPreferences: SalaryPreferences
 ) : ViewModel() {
 
     private val selectedMonth = MutableStateFlow(YearMonth.now())
     private val pendingImportState = MutableStateFlow<StagedScheduleImport?>(null)
     private val feedbackMessageState = MutableStateFlow<String?>(null)
     private val isTransferBusyState = MutableStateFlow(false)
+
+    private val transferState = combine(
+        pendingImportState,
+        feedbackMessageState,
+        isTransferBusyState
+    ) { pending, feedback, isBusy ->
+        StatsTransferUiState(
+            pendingImport = pending,
+            feedbackMessage = feedback,
+            isTransferBusy = isBusy
+        )
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<StatsUiState> = repository.observeCurrentUser()
@@ -70,10 +94,14 @@ class StatsViewModel(
                 combine(
                     repository.observeShiftsForEmployee(profile.legajo),
                     selectedMonth,
-                    pendingImportState,
-                    feedbackMessageState,
-                    isTransferBusyState
-                ) { shifts, month, pendingImport, feedback, isBusy ->
+                    salaryPreferences.config,
+                    transferState
+                ) { shifts, month, salaryConfig, transfer ->
+                    val salaryBreakdown = SalaryCalculator.calculateForMonth(
+                        shifts = shifts,
+                        yearMonth = month,
+                        config = salaryConfig
+                    )
                     StatsUiState(
                         isLoading = false,
                         hasProfile = true,
@@ -82,9 +110,11 @@ class StatsViewModel(
                         monthSummary = ShiftHoursCalculator.summarizeMonth(shifts, month),
                         firstFortnight = ShiftHoursCalculator.summarizeFirstFortnight(shifts, month),
                         secondFortnight = ShiftHoursCalculator.summarizeSecondFortnight(shifts, month),
-                        pendingImport = pendingImport,
-                        isTransferBusy = isBusy,
-                        feedbackMessage = feedback
+                        salaryBreakdown = salaryBreakdown,
+                        hasSalaryConfigured = salaryConfig.hourlyRate > 0.0,
+                        pendingImport = transfer.pendingImport,
+                        isTransferBusy = transfer.isTransferBusy,
+                        feedbackMessage = transfer.feedbackMessage
                     )
                 }
             }
@@ -192,13 +222,15 @@ class StatsViewModel(
         super.onCleared()
     }
 
-
     companion object {
-        fun factory(repository: ScheduleRepository): ViewModelProvider.Factory =
+        fun factory(
+            repository: ScheduleRepository,
+            salaryPreferences: SalaryPreferences
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return StatsViewModel(repository) as T
+                    return StatsViewModel(repository, salaryPreferences) as T
                 }
             }
     }

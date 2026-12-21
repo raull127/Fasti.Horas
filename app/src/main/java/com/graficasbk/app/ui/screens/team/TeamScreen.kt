@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.AlertDialog
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +93,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.graficasbk.app.R
 import com.graficasbk.app.data.preferences.OnboardingPreferences
 import com.graficasbk.app.data.preferences.TutorialTip
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
@@ -98,6 +101,7 @@ import com.graficasbk.app.domain.model.TeamShiftEntry
 import com.graficasbk.app.ui.components.AtmosphericGlowBox
 import com.graficasbk.app.ui.components.GlowIntensity
 import com.graficasbk.app.ui.components.GlowOrigin
+import com.graficasbk.app.ui.components.TutorialBulletItem
 import com.graficasbk.app.ui.components.TutorialTipCard
 import com.graficasbk.app.ui.theme.FastiMonoStyles
 import com.graficasbk.app.ui.theme.FastiTheme
@@ -109,10 +113,9 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import com.graficasbk.app.ui.components.TutorialBulletItem
 
 private const val MAX_BATCH_SCAN_PAGES = 7
-private val COL_HS_WIDTH = 52.dp
+private val COL_HS_WIDTH = 56.dp
 private val COL_SCHEDULE_WIDTH = 114.dp
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -145,6 +148,7 @@ fun TeamScreen(
     var showOriginalImageDialog by remember { mutableStateOf(false) }
     var showDeleteImageConfirm by remember { mutableStateOf(false) }
     var showDeleteScheduleConfirm by remember { mutableStateOf(false) }
+    var showRescanConfirm by remember { mutableStateOf(false) }
 
     val showTeamTutorial = onboardingPreferences.isTipVisible(
         dismissed = dismissedTips,
@@ -275,6 +279,20 @@ fun TeamScreen(
                             }
                         }
                     }
+                    /// Botones Recargar, Editar y Eliminar (arriba a la derecha de Equipo)
+                    if (uiState.availableImageFile != null) {
+                        IconButton(
+                            onClick = { showRescanConfirm = true },
+                            enabled = !uiState.isProcessingPhoto
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Volver a escanear planilla",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
                     if (uiState.entries.isNotEmpty()) {
                         IconButton(onClick = { viewModel.openManualEditForSelectedDate() }) {
                             Icon(
@@ -659,6 +677,7 @@ fun TeamScreen(
     if (showOriginalImageDialog && imageFile != null) {
         OriginalScheduleImageDialog(
             imageFile = imageFile,
+            onRequestRescan = { showRescanConfirm = true },
             onRequestDelete = { showDeleteImageConfirm = true },
             onDismiss = { showOriginalImageDialog = false }
         )
@@ -722,6 +741,33 @@ fun TeamScreen(
             }
         )
     }
+
+    if (showRescanConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRescanConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Recargar planilla", style = MaterialTheme.typography.titleLarge) },
+            text = { Text("¿Deseas volver a escanear la Planilla Original?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRescanConfirm = false
+                        showOriginalImageDialog = false
+                        viewModel.rescanSavedPhotoForSelectedDate()
+                    }
+                ) {
+                    Text("Escanear", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRescanConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -741,7 +787,7 @@ private fun TeamScheduleTableCard(
         border = BorderStroke(1.dp, dividerColor)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Cabecera de tabla: EMPLEADO | HS | HORARIO
+            // Cabecera de tabla: EMPLEADO | HS [pala] | HORARIO
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -760,17 +806,29 @@ private fun TeamScheduleTableCard(
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
                 TableVerticalDivider(dividerColor)
-                Text(
-                    text = "HS",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.6.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                Row(
                     modifier = Modifier
                         .width(COL_HS_WIDTH)
-                        .padding(vertical = 10.dp)
-                )
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "HS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_shovel_solid),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
                 TableVerticalDivider(dividerColor)
                 Text(
                     text = "HORARIO",
@@ -830,7 +888,7 @@ private fun TeamScheduleTableCard(
                 }
             }
 
-            // Separador CUBRE OTRO LUGAR DE TRABAJO + empleados asignados a cubrir en otro sitio como apoyo
+            // Separador CUBRE EN OTRO LUGAR + empleados asignados a cubrir en otro sitio
             if (coverStoreEntries.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -1206,6 +1264,7 @@ private fun CaptureOptionCard(
 @Composable
 private fun OriginalScheduleImageDialog(
     imageFile: File,
+    onRequestRescan: () -> Unit,
     onRequestDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1276,14 +1335,26 @@ private fun OriginalScheduleImageDialog(
                 Text(
                     text = "Planilla original (pellizcá para zoom)",
                     style = MaterialTheme.typography.titleSmall,
-                    color = Color.White
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onRequestDelete) {
-                    Icon(
-                        imageVector = Icons.Outlined.Delete,
-                        contentDescription = "Eliminar foto",
-                        tint = Color.White
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onRequestRescan) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Volver a escanear planilla",
+                            tint = Color.White
+                        )
+                    }
+                    IconButton(onClick = onRequestDelete) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Eliminar foto",
+                            tint = Color.White
+                        )
+                    }
                 }
             }
         }
