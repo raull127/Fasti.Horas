@@ -85,6 +85,12 @@ import kotlin.math.roundToInt
 // Texto plano estático (1 sola constante, 0 I/O, 0 parseo) — editable cuando definamos el detalle de cada versión
 
 private const val APP_CHANGELOG_TEXT = """
+    
+v2.9
+• Mi Calendario: Tarjeta de detalle actualizada con botones tonales "Ver equipo" y "Editar".
+• Datos y Cálculo de Salario: nuevo diseño de tarjetas quincenales, tarjeta "Valor por hora" desplegable (con valores editables por defecto: +150% feriados, +3% antigüedad, -21% descuentos y hora nocturna), botón Guardar en la barra superior y "Detalle del cálculo" desplegable separado por quincena.
+
+
 v2.8
 • Equipo: nueva pastilla "Recargar" y botón Recargar en el visor de foto original para volver a escanear una planilla guardada.
 • Equipo: nuevo botón Re-escanear en el visor de graficas en foto para volver a analizar la planilla guardada y abrir Revisar planilla.

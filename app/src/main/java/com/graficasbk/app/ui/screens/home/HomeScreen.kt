@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -175,7 +174,7 @@ fun HomeScreen(
     val menuTopPadding = if (headerHeightPx > 0) {
         with(density) { headerHeightPx.toDp() } + 18.dp
     } else {
-        82.dp
+        66.dp
     }
 
     LaunchedEffect(isMenuDrawerOpen) {
@@ -263,7 +262,7 @@ fun HomeScreen(
                 )
             }
 
-            // Tarjeta deslizante de derecha a izquierda (alineada al renglón inferior del encabezado)
+            // Tarjeta deslizante de derecha a izquierda (justo debajo de los íconos superiores)
             AnimatedVisibility(
                 visible = isMenuDrawerOpen,
                 modifier = Modifier
@@ -889,9 +888,7 @@ private fun HomeDashboardContent(
     ) {
         // Encabezado con saludo "Hola, Juan", Legajo, Lugar de trabajo opcional, Campanita y Menú Fries
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged { onHeaderHeightChanged(it.height) },
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
@@ -933,7 +930,10 @@ private fun HomeDashboardContent(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.onSizeChanged { onHeaderHeightChanged(it.height) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 IconButton(onClick = onNotificationsClick) {
                     BadgedBox(
                         badge = {
