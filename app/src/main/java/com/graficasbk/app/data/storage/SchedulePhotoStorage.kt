@@ -31,7 +31,9 @@ object SchedulePhotoStorage {
 
     const val EXPORT_PHOTO_MAX_AGE_DAYS = 30L
 
-    private val PHOTO_FILE_DATE_REGEX = Regex("""^grafica_(\d{4}-\d{2}-\d{2})_.*\.jpg$""")
+    private val PHOTO_FILE_DATE_REGEX = Regex(
+        """^grafica_(?:[A-Za-z0-9_-]+_)?(\d{4}-\d{2}-\d{2})_.*\.jpg$"""
+    )
 
     fun photosDirectory(context: Context): File {
         val dir = File(context.filesDir, PHOTOS_FOLDER)
@@ -41,8 +43,26 @@ object SchedulePhotoStorage {
         return dir
     }
 
-    fun buildPhotoFileName(date: LocalDate, timestampMillis: Long): String {
-        return "grafica_${date}_$timestampMillis.jpg"
+    private fun sanitizeOwner(ownerLegajo: String?): String? {
+        val clean = ownerLegajo
+            ?.trim()
+            ?.uppercase()
+            ?.replace(Regex("[^A-Z0-9-]"), "")
+            ?.takeIf { it.isNotBlank() }
+        return clean
+    }
+
+    fun buildPhotoFileName(
+        date: LocalDate,
+        timestampMillis: Long,
+        ownerLegajo: String? = null
+    ): String {
+        val owner = sanitizeOwner(ownerLegajo)
+        return if (owner != null) {
+            "grafica_${owner}_${date}_$timestampMillis.jpg"
+        } else {
+            "grafica_${date}_$timestampMillis.jpg"
+        }
     }
 
     fun computeSubsampleFactor(
@@ -139,47 +159,50 @@ object SchedulePhotoStorage {
     suspend fun promoteStagedPhotoToDate(
         context: Context,
         stagedFile: File,
-        date: LocalDate
+        date: LocalDate,
+        ownerLegajo: String? = null
     ): File = withContext(Dispatchers.IO) {
         val dir = photosDirectory(context)
-        val targetFile = File(dir, buildPhotoFileName(date, System.currentTimeMillis()))
+        val targetFile = File(dir, buildPhotoFileName(date, System.currentTimeMillis(), ownerLegajo))
         if (!stagedFile.renameTo(targetFile)) {
             stagedFile.copyTo(targetFile, overwrite = true)
             runCatching { stagedFile.delete() }
         }
-        cleanupOldPhotosForDate(dir, date, keepFileName = targetFile.name)
+        cleanupOldPhotosForDate(dir, date, keepFileName = targetFile.name, ownerLegajo = ownerLegajo)
         targetFile
     }
 
     suspend fun importStagedPhotoToDate(
         context: Context,
         stagedFile: File,
-        date: LocalDate
+        date: LocalDate,
+        ownerLegajo: String? = null
     ): File? = withContext(Dispatchers.IO) {
         if (!isValidImageFile(stagedFile)) {
             deleteFileSafely(stagedFile)
             return@withContext null
         }
-        promoteStagedPhotoToDate(context, stagedFile, date)
+        promoteStagedPhotoToDate(context, stagedFile, date, ownerLegajo)
     }
 
     suspend fun saveSchedulePhoto(
         context: Context,
         sourceUri: Uri,
         date: LocalDate,
-        maxEdgePx: Int = DEFAULT_MAX_EDGE_PX
+        maxEdgePx: Int = DEFAULT_MAX_EDGE_PX,
+        ownerLegajo: String? = null
     ): File = withContext(Dispatchers.IO) {
         val dir = photosDirectory(context)
         val now = System.currentTimeMillis()
         val tempOutput = File(dir, ".out_${date}_$now.jpg")
-        val targetFile = File(dir, buildPhotoFileName(date, now))
+        val targetFile = File(dir, buildPhotoFileName(date, now, ownerLegajo))
         try {
             decodeAndCompressToFile(context, sourceUri, tempOutput, maxEdgePx)
             if (!tempOutput.renameTo(targetFile)) {
                 tempOutput.copyTo(targetFile, overwrite = true)
                 tempOutput.delete()
             }
-            cleanupOldPhotosForDate(dir, date, keepFileName = targetFile.name)
+            cleanupOldPhotosForDate(dir, date, keepFileName = targetFile.name, ownerLegajo = ownerLegajo)
             targetFile
         } catch (error: Throwable) {
             runCatching { tempOutput.delete() }
@@ -348,9 +371,15 @@ object SchedulePhotoStorage {
     private fun cleanupOldPhotosForDate(
         directory: File,
         date: LocalDate,
-        keepFileName: String
+        keepFileName: String,
+        ownerLegajo: String? = null
     ) {
-        val prefix = "grafica_${date}_"
+        val owner = sanitizeOwner(ownerLegajo)
+        val prefix = if (owner != null) {
+            "grafica_${owner}_${date}_"
+        } else {
+            "grafica_${date}_"
+        }
         directory.listFiles()
             ?.filter { it.isFile && it.name.startsWith(prefix) && it.name != keepFileName }
             ?.forEach { oldFile -> runCatching { oldFile.delete() } }

@@ -1,9 +1,24 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+val cloudApiBaseUrl: String = localProps
+    .getProperty("CLOUD_API_BASE_URL", "")
+    .trim()
+    .trimEnd('/')
+    .replace("\"", "")
 
 android {
     namespace = "com.graficasbk.app"
@@ -15,18 +30,35 @@ android {
         applicationId = "com.graficasbk.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 16
-        versionName = "2.9"
+        versionCode = 18
+        versionName = "3.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "CLOUD_API_BASE_URL", "\"$cloudApiBaseUrl\"")
+    }
+
+    flavorDimensions += "role"
+    productFlavors {
+        create("user") {
+            dimension = "role"
+            buildConfigField("boolean", "CLOUD_SYNC_ENABLED", "true")
+            buildConfigField("boolean", "CLOUD_UPLOAD_ENABLED", "false")
+        }
+        create("admin") {
+            dimension = "role"
+            buildConfigField("boolean", "CLOUD_SYNC_ENABLED", "true")
+            buildConfigField("boolean", "CLOUD_UPLOAD_ENABLED", "true")
+        }
     }
 
     buildTypes {
         release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
     compileOptions {
@@ -35,6 +67,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -62,6 +95,7 @@ dependencies {
     implementation(libs.play.services.mlkit.document.scanner)
     implementation(libs.androidx.exifinterface)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.okhttp)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

@@ -57,34 +57,60 @@ interface EmployeeDao {
 
 @Dao
 interface WorkShiftDao {
-    @Query("SELECT * FROM work_shifts WHERE employeeLegajo = :legajo ORDER BY dateIso ASC")
-    fun observeShiftsForEmployee(legajo: String): Flow<List<WorkShiftEntity>>
+    @Query(
+        "SELECT * FROM work_shifts " +
+                "WHERE ownerLegajo = :ownerLegajo AND employeeLegajo = :legajo " +
+                "ORDER BY dateIso ASC"
+    )
+    fun observeShiftsForEmployee(ownerLegajo: String, legajo: String): Flow<List<WorkShiftEntity>>
 
     @Query(
         "SELECT * FROM work_shifts " +
-                "WHERE employeeLegajo = :legajo AND dateIso BETWEEN :startDateIso AND :endDateIso " +
+                "WHERE ownerLegajo = :ownerLegajo AND employeeLegajo = :legajo " +
+                "AND dateIso BETWEEN :startDateIso AND :endDateIso " +
                 "ORDER BY dateIso ASC"
     )
     fun observeShiftsInRange(
+        ownerLegajo: String,
         legajo: String,
         startDateIso: String,
         endDateIso: String
     ): Flow<List<WorkShiftEntity>>
 
-    @Query("SELECT * FROM work_shifts WHERE dateIso = :dateIso ORDER BY status DESC, startTimeIso ASC")
-    fun observeShiftsByDate(dateIso: String): Flow<List<WorkShiftEntity>>
+    @Query(
+        "SELECT * FROM work_shifts " +
+                "WHERE ownerLegajo = :ownerLegajo AND dateIso = :dateIso " +
+                "ORDER BY status DESC, startTimeIso ASC"
+    )
+    fun observeShiftsByDate(ownerLegajo: String, dateIso: String): Flow<List<WorkShiftEntity>>
 
-    @Query("SELECT * FROM work_shifts WHERE employeeLegajo = :legajo AND dateIso = :dateIso LIMIT 1")
-    suspend fun getShift(legajo: String, dateIso: String): WorkShiftEntity?
+    @Query(
+        "SELECT * FROM work_shifts " +
+                "WHERE ownerLegajo = :ownerLegajo AND employeeLegajo = :legajo AND dateIso = :dateIso " +
+                "LIMIT 1"
+    )
+    suspend fun getShift(ownerLegajo: String, legajo: String, dateIso: String): WorkShiftEntity?
 
-    @Query("SELECT * FROM work_shifts WHERE employeeLegajo = :legajo ORDER BY dateIso ASC")
-    suspend fun getAllShiftsForEmployee(legajo: String): List<WorkShiftEntity>
+    @Query(
+        "SELECT * FROM work_shifts " +
+                "WHERE ownerLegajo = :ownerLegajo AND employeeLegajo = :legajo " +
+                "ORDER BY dateIso ASC"
+    )
+    suspend fun getAllShiftsForEmployee(ownerLegajo: String, legajo: String): List<WorkShiftEntity>
 
-    @Query("SELECT * FROM work_shifts ORDER BY dateIso ASC, employeeLegajo ASC")
-    suspend fun getAllShifts(): List<WorkShiftEntity>
+    @Query(
+        "SELECT * FROM work_shifts " +
+                "WHERE ownerLegajo = :ownerLegajo " +
+                "ORDER BY dateIso ASC, employeeLegajo ASC"
+    )
+    suspend fun getAllShifts(ownerLegajo: String): List<WorkShiftEntity>
 
-    @Query("SELECT DISTINCT dateIso FROM work_shifts ORDER BY dateIso DESC")
-    fun observeDatesWithShifts(): Flow<List<String>>
+    @Query(
+        "SELECT DISTINCT dateIso FROM work_shifts " +
+                "WHERE ownerLegajo = :ownerLegajo " +
+                "ORDER BY dateIso DESC"
+    )
+    fun observeDatesWithShifts(ownerLegajo: String): Flow<List<String>>
 
     @Upsert
     suspend fun upsertShift(shift: WorkShiftEntity)
@@ -92,52 +118,99 @@ interface WorkShiftDao {
     @Upsert
     suspend fun upsertShifts(shifts: List<WorkShiftEntity>)
 
-    @Query("DELETE FROM work_shifts WHERE employeeLegajo = :legajo AND dateIso = :dateIso")
-    suspend fun deleteShift(legajo: String, dateIso: String)
+    @Query(
+        "DELETE FROM work_shifts " +
+                "WHERE ownerLegajo = :ownerLegajo AND employeeLegajo = :legajo AND dateIso = :dateIso"
+    )
+    suspend fun deleteShift(ownerLegajo: String, legajo: String, dateIso: String)
 
-    // Evita crash por colisión de clave primaria (dateIso, employeeLegajo)
-    @Query("UPDATE OR IGNORE work_shifts SET employeeLegajo = :newLegajo WHERE employeeLegajo = :oldLegajo")
-    suspend fun migrateEmployeeLegajoIgnoringConflicts(oldLegajo: String, newLegajo: String)
+    // Migra turnos propios y el propietario de la planilla al cambiar de legajo en Perfil
+    @Query("UPDATE OR IGNORE work_shifts SET ownerLegajo = :newOwner WHERE ownerLegajo = :oldOwner")
+    suspend fun migrateOwnerLegajoIgnoringConflicts(oldOwner: String, newOwner: String)
 
-    @Query("DELETE FROM work_shifts WHERE employeeLegajo = :legajo")
-    suspend fun deleteAllShiftsForEmployee(legajo: String)
+    @Query(
+        "UPDATE OR IGNORE work_shifts SET employeeLegajo = :newLegajo " +
+                "WHERE ownerLegajo = :ownerLegajo AND employeeLegajo = :oldLegajo"
+    )
+    suspend fun migrateEmployeeLegajoIgnoringConflicts(
+        ownerLegajo: String,
+        oldLegajo: String,
+        newLegajo: String
+    )
 
-    @Query("DELETE FROM work_shifts WHERE dateIso = :dateIso")
-    suspend fun deleteAllShiftsByDate(dateIso: String)
+    @Query("DELETE FROM work_shifts WHERE ownerLegajo = :ownerLegajo AND dateIso = :dateIso")
+    suspend fun deleteAllShiftsByDate(ownerLegajo: String, dateIso: String)
+
+    @Query("DELETE FROM work_shifts WHERE ownerLegajo = :ownerLegajo")
+    suspend fun deleteAllForOwner(ownerLegajo: String)
 }
 
 @Dao
 interface ModificationLogDao {
-    @Query("SELECT * FROM modification_logs ORDER BY timestampMillis DESC, id DESC")
-    fun observeAllLogs(): Flow<List<ModificationLogEntity>>
+    @Query(
+        "SELECT * FROM modification_logs " +
+                "WHERE ownerLegajo = :ownerLegajo " +
+                "ORDER BY timestampMillis DESC, id DESC"
+    )
+    fun observeAllLogs(ownerLegajo: String): Flow<List<ModificationLogEntity>>
 
     @Insert
     suspend fun insertLog(log: ModificationLogEntity)
 
-    @Query("DELETE FROM modification_logs")
-    suspend fun clearAllLogs()
+    @Query(
+        "DELETE FROM modification_logs " +
+                "WHERE ownerLegajo = :ownerLegajo " +
+                "AND id NOT IN (" +
+                "  SELECT id FROM modification_logs " +
+                "  WHERE ownerLegajo = :ownerLegajo " +
+                "  ORDER BY timestampMillis DESC, id DESC " +
+                "  LIMIT :maxEntries" +
+                ")"
+    )
+    suspend fun trimLogsForOwner(ownerLegajo: String, maxEntries: Int)
+
+    @Query("DELETE FROM modification_logs WHERE ownerLegajo = :ownerLegajo")
+    suspend fun clearAllLogs(ownerLegajo: String)
+
+    @Query("UPDATE modification_logs SET ownerLegajo = :newOwner WHERE ownerLegajo = :oldOwner")
+    suspend fun migrateOwnerLegajo(oldOwner: String, newOwner: String)
 }
 
 @Dao
 interface DailyScheduleMetaDao {
-    @Query("SELECT * FROM daily_schedule_meta WHERE dateIso = :dateIso LIMIT 1")
-    fun observeMetaByDate(dateIso: String): Flow<DailyScheduleMetaEntity?>
+    @Query(
+        "SELECT * FROM daily_schedule_meta " +
+                "WHERE ownerLegajo = :ownerLegajo AND dateIso = :dateIso LIMIT 1"
+    )
+    fun observeMetaByDate(ownerLegajo: String, dateIso: String): Flow<DailyScheduleMetaEntity?>
 
-    @Query("SELECT * FROM daily_schedule_meta WHERE dateIso = :dateIso LIMIT 1")
-    suspend fun getMetaByDate(dateIso: String): DailyScheduleMetaEntity?
+    @Query(
+        "SELECT * FROM daily_schedule_meta " +
+                "WHERE ownerLegajo = :ownerLegajo AND dateIso = :dateIso LIMIT 1"
+    )
+    suspend fun getMetaByDate(ownerLegajo: String, dateIso: String): DailyScheduleMetaEntity?
 
-    @Query("SELECT * FROM daily_schedule_meta ORDER BY dateIso ASC")
-    suspend fun getAllMetas(): List<DailyScheduleMetaEntity>
+    @Query("SELECT * FROM daily_schedule_meta WHERE ownerLegajo = :ownerLegajo ORDER BY dateIso ASC")
+    suspend fun getAllMetas(ownerLegajo: String): List<DailyScheduleMetaEntity>
 
-    @Query("SELECT * FROM daily_schedule_meta ORDER BY dateIso DESC")
-    fun observeAllMetas(): Flow<List<DailyScheduleMetaEntity>>
+    @Query("SELECT * FROM daily_schedule_meta WHERE ownerLegajo = :ownerLegajo ORDER BY dateIso DESC")
+    fun observeAllMetas(ownerLegajo: String): Flow<List<DailyScheduleMetaEntity>>
 
     @Upsert
     suspend fun upsertMeta(meta: DailyScheduleMetaEntity)
 
-    @Query("UPDATE daily_schedule_meta SET imageFilePath = NULL WHERE dateIso = :dateIso")
-    suspend fun clearImagePath(dateIso: String)
+    @Query(
+        "UPDATE daily_schedule_meta SET imageFilePath = NULL " +
+                "WHERE ownerLegajo = :ownerLegajo AND dateIso = :dateIso"
+    )
+    suspend fun clearImagePath(ownerLegajo: String, dateIso: String)
 
-    @Query("DELETE FROM daily_schedule_meta WHERE dateIso = :dateIso")
-    suspend fun deleteMetaByDate(dateIso: String)
+    @Query("DELETE FROM daily_schedule_meta WHERE ownerLegajo = :ownerLegajo AND dateIso = :dateIso")
+    suspend fun deleteMetaByDate(ownerLegajo: String, dateIso: String)
+
+    @Query("UPDATE OR IGNORE daily_schedule_meta SET ownerLegajo = :newOwner WHERE ownerLegajo = :oldOwner")
+    suspend fun migrateOwnerLegajoIgnoringConflicts(oldOwner: String, newOwner: String)
+
+    @Query("DELETE FROM daily_schedule_meta WHERE ownerLegajo = :ownerLegajo")
+    suspend fun deleteAllForOwner(ownerLegajo: String)
 }

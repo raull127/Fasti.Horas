@@ -85,6 +85,15 @@ import kotlin.math.roundToInt
 // Texto plano estático (1 sola constante, 0 I/O, 0 parseo) — editable cuando definamos el detalle de cada versión
 
 private const val APP_CHANGELOG_TEXT = """
+
+v3.0
+• Sincronización en la nube: descarga datos automática al abrir la app y actualización manual desde Inicio.
+• Nuevo cartel "Actualizando horarios" e indicador visual de conexión (enchufes verde/rojo) junto al lugar de trabajo.
+• Prioridad de horarios cargados manualmente y comparador "Diferencia en horario" para hoy y fechas futuras.
+• Aislamiento completo por usuario dentro de la misma app (planillas, fotos, historial y tienda independientes) e historial limitado a 100 entradas.
+• Menú de Opciones reorganizado en lista por secciones individuales (Sincronización, Recordatorios y Apariencia).
+• Mejoras de seguridad/privacidad interna de la app y al conectarse al servidor externo.
+• Pestaña "Planillas" con nuevo ícono, botón "Cargar" directo a escaneo, nuevo diálogo de escaneo, tarjeta completa en días vacíos de Mi Calendario y versión en el Splash.
     
 v2.9
 • Mi Calendario: Tarjeta de detalle actualizada con botones tonales "Ver equipo" y "Editar".

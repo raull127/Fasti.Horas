@@ -39,7 +39,7 @@ import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -89,10 +89,19 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import androidx.compose.material3.ButtonDefaults
-
 
 private val weekDayHeaders = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+
+private fun extractCalendarUserFirstName(fullName: String, locale: Locale): String {
+    val trimmed = fullName.trim()
+    if (trimmed.isBlank()) return ""
+    val rawFirst = if (',' in trimmed) {
+        trimmed.substringAfter(',').trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+    } else {
+        trimmed.split(Regex("\\s+")).firstOrNull().orEmpty()
+    }
+    return rawFirst.lowercase(locale).replaceFirstChar { it.titlecase(locale) }
+}
 
 @Composable
 fun CalendarScreen(
@@ -125,6 +134,10 @@ fun CalendarScreen(
         legajo = currentUserLegajo,
         tip = TutorialTip.CALENDAR_EDIT_CARD
     )
+
+    val userFirstName = remember(uiState.currentUserFullName) {
+        extractCalendarUserFirstName(uiState.currentUserFullName, spanishLocale)
+    }
 
     AtmosphericGlowBox(
         origin = GlowOrigin.TOP_CENTER,
@@ -395,59 +408,49 @@ fun CalendarScreen(
                         }
                     }
 
-                    // 2do bloque: tarjeta completa si tiene horario, o solo la tarjeta de Nota en días vacíos
-                    val existingShift = uiState.selectedDayShift
-                    val selectedNote = uiState.selectedDayNote
-
-                    if (existingShift != null) {
-                        if (showEditCardTutorial) {
-                            TutorialTipCard(
-                                icon = Icons.Outlined.EditCalendar,
-                                title = "Opciones del día",
-                                message = "Cuando tocás un día con horario cargado, abajo podés:",
-                                bullets = listOf(
-                                    TutorialBulletItem(
-                                        icon = Icons.Outlined.Edit,
-                                        label = "Editar horario",
-                                        description = "modificá tu horario de ese día."
-                                    ),
-                                    TutorialBulletItem(
-                                        icon = Icons.Outlined.Groups,
-                                        label = "Ver equipo",
-                                        description = "mirá qué compañeros trabajan ese día."
-                                    )
+                    if (showEditCardTutorial) {
+                        TutorialTipCard(
+                            icon = Icons.Outlined.EditCalendar,
+                            title = "Opciones del día",
+                            message = "Cuando tocás un día del calendario, abajo podés:",
+                            bullets = listOf(
+                                TutorialBulletItem(
+                                    icon = Icons.Outlined.Edit,
+                                    label = "Editar",
+                                    description = "cargá o modificá tu horario de ese día."
                                 ),
-                                onDismissClick = {
-                                    onboardingPreferences.dismissTip(
-                                        legajo = currentUserLegajo,
-                                        tip = TutorialTip.CALENDAR_EDIT_CARD
-                                    )
-                                }
-                            )
-                        }
-
-                        SelectedDayDetailCard(
-                            selectedDate = uiState.selectedDate,
-                            shift = existingShift,
-                            note = selectedNote,
-                            today = today,
-                            fullDateFormatter = fullDateFormatter,
-                            spanishLocale = spanishLocale,
-                            onEditNoteClick = { showNoteEditorDialog = true },
-                            onEditClick = {
-                                onNavigateToShiftEntry(uiState.selectedDate.toString())
-                            },
-                            onOpenTeamClick = {
-                                onNavigateToTeam(uiState.selectedDate)
+                                TutorialBulletItem(
+                                    icon = Icons.Outlined.Groups,
+                                    label = "Ver equipo",
+                                    description = "mirá qué compañeros trabajan ese día."
+                                )
+                            ),
+                            onDismissClick = {
+                                onboardingPreferences.dismissTip(
+                                    legajo = currentUserLegajo,
+                                    tip = TutorialTip.CALENDAR_EDIT_CARD
+                                )
                             }
                         )
-                    } else {
-                        // Día sin horario cargado: mostrar únicamente la tarjeta de Nota
-                        StandaloneDayNoteCard(
-                            note = selectedNote,
-                            onEditNoteClick = { showNoteEditorDialog = true }
-                        )
                     }
+
+                    // Tarjeta completa del día seleccionado (tanto con horario cargado como vacío)
+                    SelectedDayDetailCard(
+                        selectedDate = uiState.selectedDate,
+                        shift = uiState.selectedDayShift,
+                        userFirstName = userFirstName,
+                        note = uiState.selectedDayNote,
+                        today = today,
+                        fullDateFormatter = fullDateFormatter,
+                        spanishLocale = spanishLocale,
+                        onEditNoteClick = { showNoteEditorDialog = true },
+                        onEditClick = {
+                            onNavigateToShiftEntry(uiState.selectedDate.toString())
+                        },
+                        onOpenTeamClick = {
+                            onNavigateToTeam(uiState.selectedDate)
+                        }
+                    )
 
                     Spacer(modifier = Modifier.height(16.dp))
                 }
@@ -491,7 +494,6 @@ private fun CalendarDayCell(
 ) {
     val colors = FastiTheme.colors
     val noteCornerColor = MaterialTheme.colorScheme.primary
-
     val cardSurfaceColor = MaterialTheme.colorScheme.surface
 
     // Trabajado (pasado/hoy) = Naranja terracota · Asignado (futuro) = Verde · Franco = Gris
@@ -531,7 +533,6 @@ private fun CalendarDayCell(
         border = border
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Indicador de nota: esquina doblada terracota arriba a la izquierda
             // Indicador de nota: esquina doblada estilo papel (dog-ear) arriba a la izquierda
             if (hasNote) {
                 val foldShadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.32f else 0.16f)
@@ -544,7 +545,6 @@ private fun CalendarDayCell(
                     val h = size.height
                     val cornerRadius = 2.dp.toPx()
 
-                    // 1) Recorte de la esquina superior izquierda (simula el papel doblado)
                     if (shift != null) {
                         val cutPath = Path().apply {
                             moveTo(0f, 0f)
@@ -555,7 +555,6 @@ private fun CalendarDayCell(
                         drawPath(path = cutPath, color = cardSurfaceColor)
                     }
 
-                    // 2) Sombra sutil debajo de la solapa doblada
                     val shadowOffset = 1.dp.toPx()
                     val shadowPath = Path().apply {
                         moveTo(w, shadowOffset)
@@ -569,7 +568,6 @@ private fun CalendarDayCell(
                     }
                     drawPath(path = shadowPath, color = foldShadowColor)
 
-                    // 3) Solapa triangular doblada hacia adentro en terracota
                     val foldPath = Path().apply {
                         moveTo(w, 0f)
                         lineTo(w, h - cornerRadius)
@@ -650,7 +648,8 @@ private fun CalendarLegendItem(
 @Composable
 private fun SelectedDayDetailCard(
     selectedDate: LocalDate,
-    shift: WorkShift,
+    shift: WorkShift?,
+    userFirstName: String,
     note: String?,
     today: LocalDate,
     fullDateFormatter: DateTimeFormatter,
@@ -750,55 +749,75 @@ private fun SelectedDayDetailCard(
                 }
             }
 
-            if (shift.status == ShiftStatus.WORKING) {
-                val startStr = shift.startTime?.format(timeFormatter) ?: "--:--"
-                val endStr = shift.endTime?.format(timeFormatter) ?: "--:--"
-                val durStr = ShiftHoursCalculator.formatDuration(
-                    ShiftHoursCalculator.calculateShiftMinutes(shift)
-                )
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
-                            append("$startStr - $endStr ")
-                        }
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                            append("($durStr)")
-                        }
-                    },
-                    style = FastiMonoStyles.large,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
+            when {
+                shift == null -> {
+                    val emptyLabel = if (userFirstName.isNotBlank()) {
+                        "Horas de $userFirstName Sin Cargar"
+                    } else {
+                        "Horas Sin Cargar"
+                    }
+                    Text(
+                        text = emptyLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-                val isOvernight = shift.startTime != null &&
-                        shift.endTime != null &&
-                        shift.endTime.isBefore(shift.startTime)
-                if (isOvernight) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.NightsStay,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Horario nocturno",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                shift.status == ShiftStatus.WORKING -> {
+                    val startStr = shift.startTime?.format(timeFormatter) ?: "--:--"
+                    val endStr = shift.endTime?.format(timeFormatter) ?: "--:--"
+                    val durStr = ShiftHoursCalculator.formatDuration(
+                        ShiftHoursCalculator.calculateShiftMinutes(shift)
+                    )
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
+                                append("$startStr - $endStr ")
+                            }
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                                append("($durStr)")
+                            }
+                        },
+                        style = FastiMonoStyles.large,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    val isOvernight = shift.startTime != null &&
+                            shift.endTime != null &&
+                            shift.endTime.isBefore(shift.startTime)
+                    if (isOvernight) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.NightsStay,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Horario nocturno",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
-            } else {
-                Text(
-                    text = "Franco (Off)",
-                    style = FastiMonoStyles.large,
-                    color = FastiTheme.colors.onOffContainer,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
+
+                else -> {
+                    Text(
+                        text = "Franco (Off)",
+                        style = FastiMonoStyles.large,
+                        color = FastiTheme.colors.onOffContainer,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Row(
@@ -867,27 +886,6 @@ private fun SelectedDayDetailCard(
                 onClick = onEditNoteClick
             )
         }
-    }
-}
-
-@Composable
-private fun StandaloneDayNoteCard(
-    note: String?,
-    onEditNoteClick: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onEditNoteClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
-    ) {
-        DayNoteContent(
-            note = note,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
-        )
     }
 }
 

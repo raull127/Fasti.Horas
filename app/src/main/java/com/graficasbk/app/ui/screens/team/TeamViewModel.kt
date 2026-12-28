@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.graficasbk.app.data.remote.CloudSyncManager
+import com.graficasbk.app.data.remote.CloudSyncUploadResult
 import com.graficasbk.app.data.repository.ScheduleRepository
 import com.graficasbk.app.data.storage.SchedulePhotoStorage
 import com.graficasbk.app.domain.calculator.RestPeriodChecker
@@ -43,10 +45,16 @@ data class TeamUiState(
     val currentUserShift: WorkShift? = null,
     val scanProgressText: String? = null,
     val reviewSession: ScanReviewSession? = null,
-    val feedbackMessage: String? = null
+    val feedbackMessage: String? = null,
+    val cloudUploadProgressText: String? = null,
+    val cloudUploadNeedsEditorConfig: Boolean = false,
+    val recentUploadDatesCount: Int? = null
 ) {
     val isProcessingPhoto: Boolean
         get() = scanProgressText != null
+
+    val isUploadingToCloud: Boolean
+        get() = cloudUploadProgressText != null
 
     fun isCoverOtherStore(shift: WorkShift): Boolean {
         if (shift.status != ShiftStatus.WORKING) return false
@@ -157,9 +165,16 @@ private data class TeamUiOverlays(
     val feedbackMessage: String?
 )
 
+private data class CloudUploadUiOverlay(
+    val progressText: String?,
+    val needsEditorConfig: Boolean,
+    val recentDatesCount: Int?
+)
+
 class TeamViewModel(
     private val repository: ScheduleRepository,
-    private val recognizer: ScheduleImageRecognizer
+    private val recognizer: ScheduleImageRecognizer,
+    private val cloudSyncManager: CloudSyncManager? = null
 ) : ViewModel() {
 
     private val spanishLocale = Locale.forLanguageTag("es-AR")
@@ -170,6 +185,9 @@ class TeamViewModel(
     private val scanProgressText = MutableStateFlow<String?>(null)
     private val reviewSession = MutableStateFlow<ScanReviewSession?>(null)
     private val feedbackMessage = MutableStateFlow<String?>(null)
+    private val cloudUploadProgressText = MutableStateFlow<String?>(null)
+    private val cloudUploadNeedsEditorConfig = MutableStateFlow(false)
+    private val recentUploadDatesCount = MutableStateFlow<Int?>(null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<TeamUiState> = selectedDate
@@ -191,7 +209,15 @@ class TeamViewModel(
                 TeamUiOverlays(query, progress, session, message)
             }
 
-            combine(repoDataFlow, overlaysFlow) { (entries, meta, currentUser), overlays ->
+            val cloudOverlayFlow = combine(
+                cloudUploadProgressText,
+                cloudUploadNeedsEditorConfig,
+                recentUploadDatesCount
+            ) { uploadProgress, needsConfig, recentCount ->
+                CloudUploadUiOverlay(uploadProgress, needsConfig, recentCount)
+            }
+
+            combine(repoDataFlow, overlaysFlow, cloudOverlayFlow) { (entries, meta, currentUser), overlays, cloud ->
                 val myShift = currentUser?.let { user ->
                     entries.firstOrNull { it.employee.legajo == user.legajo }?.shift
                 }
@@ -204,7 +230,10 @@ class TeamViewModel(
                     currentUserShift = myShift,
                     scanProgressText = overlays.scanProgressText,
                     reviewSession = overlays.reviewSession,
-                    feedbackMessage = overlays.feedbackMessage
+                    feedbackMessage = overlays.feedbackMessage,
+                    cloudUploadProgressText = cloud.progressText,
+                    cloudUploadNeedsEditorConfig = cloud.needsEditorConfig,
+                    recentUploadDatesCount = cloud.recentDatesCount
                 )
             }
         }
@@ -240,6 +269,96 @@ class TeamViewModel(
 
     fun consumeFeedbackMessage() {
         feedbackMessage.value = null
+    }
+
+    fun consumeCloudUploadNeedsEditorConfig() {
+        cloudUploadNeedsEditorConfig.value = false
+    }
+
+    fun refreshRecentUploadCount() {
+        val manager = cloudSyncManager ?: return
+        viewModelScope.launch {
+            recentUploadDatesCount.value = runCatching {
+                manager.getRecentLocalDatesForUpload().size
+            }.getOrNull()
+        }
+    }
+
+    fun uploadSelectedDayToCloud() {
+        if (cloudUploadProgressText.value != null || scanProgressText.value != null) return
+        val manager = cloudSyncManager ?: run {
+            feedbackMessage.value = "Sincronización en la nube no disponible."
+            return
+        }
+        val date = selectedDate.value
+        val formattedDate = date.format(shortDateFormatter)
+
+        viewModelScope.launch {
+            cloudUploadProgressText.value = "Publicando planilla del $formattedDate..."
+            try {
+                when (val result = manager.uploadDayToCloud(date)) {
+                    is CloudSyncUploadResult.Success -> {
+                        val photoLabel = if (result.uploadedPhoto) "horarios y foto" else "solo horarios"
+                        feedbackMessage.value = "Planilla del $formattedDate publicada ($photoLabel)."
+                    }
+                    is CloudSyncUploadResult.Error -> {
+                        if (result.needsEditorConfig) {
+                            cloudUploadNeedsEditorConfig.value = true
+                        } else {
+                            feedbackMessage.value = result.message
+                        }
+                    }
+                }
+            } finally {
+                cloudUploadProgressText.value = null
+            }
+        }
+    }
+
+    fun uploadRecentDaysToCloud() {
+        if (cloudUploadProgressText.value != null || scanProgressText.value != null) return
+        val manager = cloudSyncManager ?: run {
+            feedbackMessage.value = "Sincronización en la nube no disponible."
+            return
+        }
+
+        viewModelScope.launch {
+            cloudUploadProgressText.value = "Buscando planillas recientes..."
+            try {
+                val dates = manager.getRecentLocalDatesForUpload()
+                if (dates.isEmpty()) {
+                    feedbackMessage.value = "No hay planillas recientes para subir."
+                    return@launch
+                }
+
+                val batch = manager.uploadDaysToCloud(dates) { current, total, date ->
+                    val label = date.format(shortDateFormatter)
+                    cloudUploadProgressText.value = "Publicando $current de $total ($label)..."
+                }
+
+                feedbackMessage.value = when {
+                    batch.failedDays == 0 -> {
+                        val daysLabel = if (batch.uploadedDays == 1) "planilla" else "planillas"
+                        val photosLabel = if (batch.uploadedPhotos == 1) "foto" else "fotos"
+                        "Publicadas ${batch.uploadedDays} $daysLabel y ${batch.uploadedPhotos} $photosLabel."
+                    }
+                    batch.uploadedDays == 0 -> {
+                        val err = batch.firstErrorMessage ?: "No se pudieron publicar las planillas."
+                        if (err.contains("editor", ignoreCase = true) || err.contains("Opciones", ignoreCase = true)) {
+                            cloudUploadNeedsEditorConfig.value = true
+                            null
+                        } else {
+                            err
+                        }
+                    }
+                    else -> {
+                        "Publicadas ${batch.uploadedDays} planillas (${batch.uploadedPhotos} fotos). Fallaron ${batch.failedDays}."
+                    }
+                }
+            } finally {
+                cloudUploadProgressText.value = null
+            }
+        }
     }
 
     fun openManualEditForSelectedDate() {
@@ -671,12 +790,13 @@ class TeamViewModel(
     companion object {
         fun factory(
             repository: ScheduleRepository,
-            recognizer: ScheduleImageRecognizer
+            recognizer: ScheduleImageRecognizer,
+            cloudSyncManager: CloudSyncManager? = null
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return TeamViewModel(repository, recognizer) as T
+                    return TeamViewModel(repository, recognizer, cloudSyncManager) as T
                 }
             }
     }

@@ -2,9 +2,16 @@ package com.graficasbk.app.ui.screens.menu
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,26 +26,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SettingsBrightness
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -64,11 +83,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.graficasbk.app.BuildConfig
 import com.graficasbk.app.data.preferences.AppThemeMode
 import com.graficasbk.app.data.preferences.NotificationPreferences
+import com.graficasbk.app.data.preferences.NotificationSettings
 import com.graficasbk.app.data.preferences.ThemePreferences
+import com.graficasbk.app.data.remote.CloudApiResult
+import com.graficasbk.app.data.remote.CloudSyncManager
+import com.graficasbk.app.data.remote.CloudSyncPreferences
+import com.graficasbk.app.data.remote.CloudSyncSettings
 import com.graficasbk.app.data.repository.ScheduleRepository
 import com.graficasbk.app.notifications.ShiftNotificationHelper
 import com.graficasbk.app.notifications.ShiftReminderScheduler
@@ -78,6 +108,12 @@ import com.graficasbk.app.ui.components.GlowOrigin
 import com.graficasbk.app.ui.theme.FastiMonoStyles
 import com.graficasbk.app.ui.theme.FastiTheme
 import kotlinx.coroutines.launch
+
+private enum class OptionsSection {
+    CLOUD_SYNC,
+    REMINDERS,
+    APPEARANCE
+}
 
 private enum class OptionsReminderTimeTarget {
     TODAY, TOMORROW
@@ -89,18 +125,26 @@ fun OptionsScreen(
     @Suppress("UNUSED_PARAMETER") repository: ScheduleRepository,
     themePreferences: ThemePreferences,
     notificationPreferences: NotificationPreferences,
+    cloudSyncPreferences: CloudSyncPreferences,
+    cloudSyncManager: CloudSyncManager,
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
     val selectedThemeMode by themePreferences.themeMode.collectAsStateWithLifecycle()
     val glowEnabled by themePreferences.glowEnabled.collectAsStateWithLifecycle()
     val notifSettings by notificationPreferences.settings.collectAsStateWithLifecycle()
+    val cloudSettings by cloudSyncPreferences.settings.collectAsStateWithLifecycle()
 
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var activeSection by remember { mutableStateOf<OptionsSection?>(null) }
     var editingReminderTarget by remember { mutableStateOf<OptionsReminderTimeTarget?>(null) }
     var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    BackHandler(enabled = activeSection != null) {
+        activeSection = null
+    }
 
     fun showFeedback(message: String) {
         coroutineScope.launch {
@@ -131,6 +175,13 @@ fun OptionsScreen(
         }
     }
 
+    val topBarTitle = when (activeSection) {
+        null -> "Opciones"
+        OptionsSection.CLOUD_SYNC -> "Sincronización en la nube"
+        OptionsSection.REMINDERS -> "Recordatorios de horarios"
+        OptionsSection.APPEARANCE -> "Apariencia"
+    }
+
     AtmosphericGlowBox(
         origin = GlowOrigin.TOP_LEFT,
         intensity = GlowIntensity.SUBTLE,
@@ -140,12 +191,22 @@ fun OptionsScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Opciones",
-                        style = MaterialTheme.typography.headlineSmall
+                        text = topBarTitle,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(
+                        onClick = {
+                            if (activeSection != null) {
+                                activeSection = null
+                            } else {
+                                onNavigateBack()
+                            }
+                        }
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Volver"
@@ -158,252 +219,110 @@ fun OptionsScreen(
                 windowInsets = WindowInsets(0, 0, 0, 0)
             )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Tarjeta 1: Recordatorios de horarios
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+            AnimatedContent(
+                targetState = activeSection,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                },
+                label = "optionsSectionTransition",
+                modifier = Modifier.weight(1f)
+            ) { section ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsActive,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Recordatorios de horarios",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                    when (section) {
+                        null -> {
+                            OptionsMenuListCard(
+                                cloudSettings = cloudSettings,
+                                notifSettings = notifSettings,
+                                selectedThemeMode = selectedThemeMode,
+                                glowEnabled = glowEnabled,
+                                onSelectSection = { activeSection = it }
                             )
                         }
 
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            color = FastiTheme.colors.surfaceContainerLow,
-                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                OptionsReminderRow(
-                                    title = "Horario de hoy",
-                                    subtitle = "Recordatorio con tu horario del día",
-                                    enabled = notifSettings.todayReminderEnabled,
-                                    hour = notifSettings.todayReminderHour,
-                                    minute = notifSettings.todayReminderMinute,
-                                    onToggle = { enabled ->
-                                        if (enabled) {
-                                            runWithNotificationPermission {
-                                                notificationPreferences.setTodayReminderEnabled(true)
-                                                val s = notificationPreferences.getCurrentSettings()
-                                                ShiftReminderScheduler.scheduleTodayReminder(
-                                                    context,
-                                                    s.todayReminderHour,
-                                                    s.todayReminderMinute
-                                                )
-                                                val t = "%02d:%02d".format(s.todayReminderHour, s.todayReminderMinute)
-                                                showFeedback("Recordatorio de hoy activado a las $t.")
-                                            }
-                                        } else {
-                                            notificationPreferences.setTodayReminderEnabled(false)
-                                            ShiftReminderScheduler.cancelTodayReminder(context)
-                                            showFeedback("Recordatorio de hoy desactivado.")
+                        OptionsSection.CLOUD_SYNC -> {
+                            CloudSyncOptionsCard(
+                                cloudSettings = cloudSettings,
+                                isClientConfigured = cloudSyncManager.isClientConfigured,
+                                uploadEnabled = BuildConfig.CLOUD_UPLOAD_ENABLED,
+                                onVerifyReader = { storeId, password ->
+                                    cloudSyncManager.verifyAndSaveReaderCredentials(storeId, password)
+                                },
+                                onVerifyEditor = { storeId, editorPassword ->
+                                    cloudSyncManager.verifyAndSaveEditorCredentials(storeId, editorPassword)
+                                },
+                                onClearCredentials = {
+                                    cloudSyncPreferences.clearCredentials()
+                                    showFeedback("Datos de conexión eliminados.")
+                                },
+                                onShowFeedback = ::showFeedback
+                            )
+                        }
+
+                        OptionsSection.REMINDERS -> {
+                            RemindersOptionsCard(
+                                notifSettings = notifSettings,
+                                onToggleToday = { enabled ->
+                                    if (enabled) {
+                                        runWithNotificationPermission {
+                                            notificationPreferences.setTodayReminderEnabled(true)
+                                            val s = notificationPreferences.getCurrentSettings()
+                                            ShiftReminderScheduler.scheduleTodayReminder(
+                                                context,
+                                                s.todayReminderHour,
+                                                s.todayReminderMinute
+                                            )
+                                            val t = "%02d:%02d".format(s.todayReminderHour, s.todayReminderMinute)
+                                            showFeedback("Recordatorio de hoy activado a las $t.")
                                         }
-                                    },
-                                    onEditTime = { editingReminderTarget = OptionsReminderTimeTarget.TODAY }
-                                )
-
-                                HorizontalDivider(
-                                    color = FastiTheme.colors.outlineVariant,
-                                    modifier = Modifier.padding(horizontal = 14.dp)
-                                )
-
-                                OptionsReminderRow(
-                                    title = "Horario de mañana",
-                                    subtitle = "Aviso anticipado del día siguiente",
-                                    enabled = notifSettings.tomorrowReminderEnabled,
-                                    hour = notifSettings.tomorrowReminderHour,
-                                    minute = notifSettings.tomorrowReminderMinute,
-                                    onToggle = { enabled ->
-                                        if (enabled) {
-                                            runWithNotificationPermission {
-                                                notificationPreferences.setTomorrowReminderEnabled(true)
-                                                val s = notificationPreferences.getCurrentSettings()
-                                                ShiftReminderScheduler.scheduleTomorrowReminder(
-                                                    context,
-                                                    s.tomorrowReminderHour,
-                                                    s.tomorrowReminderMinute
-                                                )
-                                                val t = "%02d:%02d".format(s.tomorrowReminderHour, s.tomorrowReminderMinute)
-                                                showFeedback("Recordatorio de mañana activado a las $t.")
-                                            }
-                                        } else {
-                                            notificationPreferences.setTomorrowReminderEnabled(false)
-                                            ShiftReminderScheduler.cancelTomorrowReminder(context)
-                                            showFeedback("Recordatorio de mañana desactivado.")
+                                    } else {
+                                        notificationPreferences.setTodayReminderEnabled(false)
+                                        ShiftReminderScheduler.cancelTodayReminder(context)
+                                        showFeedback("Recordatorio de hoy desactivado.")
+                                    }
+                                },
+                                onEditTodayTime = { editingReminderTarget = OptionsReminderTimeTarget.TODAY },
+                                onToggleTomorrow = { enabled ->
+                                    if (enabled) {
+                                        runWithNotificationPermission {
+                                            notificationPreferences.setTomorrowReminderEnabled(true)
+                                            val s = notificationPreferences.getCurrentSettings()
+                                            ShiftReminderScheduler.scheduleTomorrowReminder(
+                                                context,
+                                                s.tomorrowReminderHour,
+                                                s.tomorrowReminderMinute
+                                            )
+                                            val t = "%02d:%02d".format(s.tomorrowReminderHour, s.tomorrowReminderMinute)
+                                            showFeedback("Recordatorio de mañana activado a las $t.")
                                         }
-                                    },
-                                    onEditTime = { editingReminderTarget = OptionsReminderTimeTarget.TOMORROW }
-                                )
-                            }
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                runWithNotificationPermission {
-                                    ShiftReminderScheduler.triggerImmediateTestNotification(context)
-                                    showFeedback("Notificación de prueba enviada.")
-                                }
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.Send,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Probar notificación ahora",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
-                // Tarjeta 2: Apariencia (tema + resplandor ambiental)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.SettingsBrightness,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Apariencia",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        ThemeOptionRow(
-                            icon = Icons.Outlined.LightMode,
-                            title = "Modo claro",
-                            selected = selectedThemeMode == AppThemeMode.LIGHT,
-                            onClick = { themePreferences.setThemeMode(AppThemeMode.LIGHT) }
-                        )
-                        ThemeOptionRow(
-                            icon = Icons.Outlined.DarkMode,
-                            title = "Modo oscuro",
-                            selected = selectedThemeMode == AppThemeMode.DARK,
-                            onClick = { themePreferences.setThemeMode(AppThemeMode.DARK) }
-                        )
-                        ThemeOptionRow(
-                            icon = Icons.Outlined.SettingsBrightness,
-                            title = "Automático (sistema)",
-                            selected = selectedThemeMode == AppThemeMode.SYSTEM,
-                            onClick = { themePreferences.setThemeMode(AppThemeMode.SYSTEM) }
-                        )
-
-                        HorizontalDivider(
-                            color = FastiTheme.colors.outlineVariant,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { themePreferences.setGlowEnabled(!glowEnabled) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = FastiTheme.colors.surfaceContainerLow,
-                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = if (glowEnabled) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "Resplandor ambiental",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Efecto animado en el fondo. Desactivalo para usar un fondo liso.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    } else {
+                                        notificationPreferences.setTomorrowReminderEnabled(false)
+                                        ShiftReminderScheduler.cancelTomorrowReminder(context)
+                                        showFeedback("Recordatorio de mañana desactivado.")
+                                    }
+                                },
+                                onEditTomorrowTime = { editingReminderTarget = OptionsReminderTimeTarget.TOMORROW },
+                                onSendTestNotification = {
+                                    runWithNotificationPermission {
+                                        ShiftReminderScheduler.triggerImmediateTestNotification(context)
+                                        showFeedback("Notificación de prueba enviada.")
                                     }
                                 }
-                                Switch(
-                                    checked = glowEnabled,
-                                    onCheckedChange = { themePreferences.setGlowEnabled(it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                        uncheckedBorderColor = FastiTheme.colors.outlineVariant
-                                    )
-                                )
-                            }
+                            )
+                        }
+
+                        OptionsSection.APPEARANCE -> {
+                            AppearanceOptionsCard(
+                                selectedThemeMode = selectedThemeMode,
+                                glowEnabled = glowEnabled,
+                                onSelectThemeMode = { themePreferences.setThemeMode(it) },
+                                onToggleGlow = { themePreferences.setGlowEnabled(it) }
+                            )
                         }
                     }
                 }
@@ -457,6 +376,654 @@ fun OptionsScreen(
                 editingReminderTarget = null
             }
         )
+    }
+}
+
+@Composable
+private fun OptionsMenuListCard(
+    cloudSettings: CloudSyncSettings,
+    notifSettings: NotificationSettings,
+    selectedThemeMode: AppThemeMode,
+    glowEnabled: Boolean,
+    onSelectSection: (OptionsSection) -> Unit
+) {
+    val cloudSubtitle = if (cloudSettings.hasReaderConfig) {
+        buildString {
+            val label = cloudSettings.verifiedStoreName.ifBlank { cloudSettings.storeId }
+            append("Conectado a $label")
+            if (BuildConfig.CLOUD_UPLOAD_ENABLED && cloudSettings.hasEditorConfig) {
+                append(" · Editor")
+            }
+        }
+    } else {
+        "Configurá el código de tu tienda y contraseña"
+    }
+
+    val remindersSubtitle = buildString {
+        val activeParts = mutableListOf<String>()
+        if (notifSettings.todayReminderEnabled) {
+            activeParts.add(
+                "Hoy %02d:%02d".format(
+                    notifSettings.todayReminderHour,
+                    notifSettings.todayReminderMinute
+                )
+            )
+        }
+        if (notifSettings.tomorrowReminderEnabled) {
+            activeParts.add(
+                "Mañana %02d:%02d".format(
+                    notifSettings.tomorrowReminderHour,
+                    notifSettings.tomorrowReminderMinute
+                )
+            )
+        }
+        if (activeParts.isEmpty()) {
+            append("Desactivados")
+        } else {
+            append(activeParts.joinToString(" · "))
+        }
+    }
+
+    val themeLabel = when (selectedThemeMode) {
+        AppThemeMode.LIGHT -> "Modo claro"
+        AppThemeMode.DARK -> "Modo oscuro"
+        AppThemeMode.SYSTEM -> "Automático"
+    }
+    val glowLabel = if (glowEnabled) "Resplandor activo" else "Fondo liso"
+    val appearanceSubtitle = "$themeLabel · $glowLabel"
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (BuildConfig.CLOUD_SYNC_ENABLED) {
+                OptionsMenuListRow(
+                    icon = Icons.Outlined.CloudSync,
+                    title = "Sincronización en la nube",
+                    subtitle = cloudSubtitle,
+                    onClick = { onSelectSection(OptionsSection.CLOUD_SYNC) }
+                )
+                HorizontalDivider(
+                    color = FastiTheme.colors.outlineVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            OptionsMenuListRow(
+                icon = Icons.Outlined.NotificationsActive,
+                title = "Recordatorios de horarios",
+                subtitle = remindersSubtitle,
+                onClick = { onSelectSection(OptionsSection.REMINDERS) }
+            )
+
+            HorizontalDivider(
+                color = FastiTheme.colors.outlineVariant,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+
+            OptionsMenuListRow(
+                icon = Icons.Outlined.SettingsBrightness,
+                title = "Apariencia",
+                subtitle = appearanceSubtitle,
+                onClick = { onSelectSection(OptionsSection.APPEARANCE) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun OptionsMenuListRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun RemindersOptionsCard(
+    notifSettings: NotificationSettings,
+    onToggleToday: (Boolean) -> Unit,
+    onEditTodayTime: () -> Unit,
+    onToggleTomorrow: (Boolean) -> Unit,
+    onEditTomorrowTime: () -> Unit,
+    onSendTestNotification: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = FastiTheme.colors.surfaceContainerLow,
+                border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OptionsReminderRow(
+                        title = "Horario de hoy",
+                        subtitle = "Recordatorio con tu horario del día",
+                        enabled = notifSettings.todayReminderEnabled,
+                        hour = notifSettings.todayReminderHour,
+                        minute = notifSettings.todayReminderMinute,
+                        onToggle = onToggleToday,
+                        onEditTime = onEditTodayTime
+                    )
+
+                    HorizontalDivider(
+                        color = FastiTheme.colors.outlineVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    )
+
+                    OptionsReminderRow(
+                        title = "Horario de mañana",
+                        subtitle = "Aviso anticipado del día siguiente",
+                        enabled = notifSettings.tomorrowReminderEnabled,
+                        hour = notifSettings.tomorrowReminderHour,
+                        minute = notifSettings.tomorrowReminderMinute,
+                        onToggle = onToggleTomorrow,
+                        onEditTime = onEditTomorrowTime
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onSendTestNotification,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Send,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Probar notificación ahora",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceOptionsCard(
+    selectedThemeMode: AppThemeMode,
+    glowEnabled: Boolean,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onToggleGlow: (Boolean) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Tema",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            ThemeOptionRow(
+                icon = Icons.Outlined.LightMode,
+                title = "Modo claro",
+                selected = selectedThemeMode == AppThemeMode.LIGHT,
+                onClick = { onSelectThemeMode(AppThemeMode.LIGHT) }
+            )
+            ThemeOptionRow(
+                icon = Icons.Outlined.DarkMode,
+                title = "Modo oscuro",
+                selected = selectedThemeMode == AppThemeMode.DARK,
+                onClick = { onSelectThemeMode(AppThemeMode.DARK) }
+            )
+            ThemeOptionRow(
+                icon = Icons.Outlined.SettingsBrightness,
+                title = "Automático (sistema)",
+                selected = selectedThemeMode == AppThemeMode.SYSTEM,
+                onClick = { onSelectThemeMode(AppThemeMode.SYSTEM) }
+            )
+
+            HorizontalDivider(
+                color = FastiTheme.colors.outlineVariant,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onToggleGlow(!glowEnabled) },
+                shape = RoundedCornerShape(12.dp),
+                color = FastiTheme.colors.surfaceContainerLow,
+                border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (glowEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Resplandor ambiental",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Efecto animado en el fondo. Desactivalo para usar un fondo liso.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = glowEnabled,
+                        onCheckedChange = onToggleGlow,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            uncheckedBorderColor = FastiTheme.colors.outlineVariant
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudSyncOptionsCard(
+    cloudSettings: CloudSyncSettings,
+    isClientConfigured: Boolean,
+    uploadEnabled: Boolean,
+    onVerifyReader: suspend (storeId: String, password: String) -> CloudApiResult<*>,
+    onVerifyEditor: suspend (storeId: String, editorPassword: String) -> CloudApiResult<*>,
+    onClearCredentials: () -> Unit,
+    onShowFeedback: (String) -> Unit
+) {
+    val coroutineScope = rememberCoroutineScope()
+
+    var storeIdInput by remember { mutableStateOf(cloudSettings.storeId) }
+    var readerPasswordInput by remember { mutableStateOf(cloudSettings.readerPassword) }
+    var editorPasswordInput by remember { mutableStateOf(cloudSettings.editorPassword) }
+    var showReaderPassword by remember { mutableStateOf(false) }
+    var showEditorPassword by remember { mutableStateOf(false) }
+    var isVerifyingReader by remember { mutableStateOf(false) }
+    var isVerifyingEditor by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (!isClientConfigured) {
+                Text(
+                    text = "Esta compilación no tiene configurada la URL del servidor en la nube.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                return@Column
+            }
+
+            if (cloudSettings.verifiedStoreName.isNotBlank() && cloudSettings.storeId.isNotBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = FastiTheme.colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Conectado a ${cloudSettings.verifiedStoreName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val detail = buildString {
+                                append("Código: ${cloudSettings.storeId}")
+                                if (cloudSettings.lastSyncSummary.isNotBlank()) {
+                                    append(" · Última sync: ${cloudSettings.lastSyncSummary}")
+                                }
+                            }
+                            Text(
+                                text = detail,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = storeIdInput,
+                onValueChange = { storeIdInput = it.uppercase() },
+                label = { Text("Código de tienda") },
+                placeholder = { Text("Ej. TIENDA-01") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    autoCorrectEnabled = false
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = readerPasswordInput,
+                onValueChange = { readerPasswordInput = it },
+                label = { Text("Contraseña de tienda") },
+                placeholder = { Text("Clave para descargar planillas") },
+                singleLine = true,
+                visualTransformation = if (showReaderPassword) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    autoCorrectEnabled = false
+                ),
+                trailingIcon = {
+                    IconButton(onClick = { showReaderPassword = !showReaderPassword }) {
+                        Icon(
+                            imageVector = if (showReaderPassword) {
+                                Icons.Outlined.VisibilityOff
+                            } else {
+                                Icons.Outlined.Visibility
+                            },
+                            contentDescription = if (showReaderPassword) "Ocultar" else "Mostrar"
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Button(
+                onClick = {
+                    if (isVerifyingReader || isVerifyingEditor) return@Button
+                    coroutineScope.launch {
+                        isVerifyingReader = true
+                        try {
+                            when (val result = onVerifyReader(storeIdInput, readerPasswordInput)) {
+                                is CloudApiResult.Success -> {
+                                    onShowFeedback("Conexión verificada y guardada.")
+                                }
+                                is CloudApiResult.Error -> {
+                                    onShowFeedback(result.message)
+                                }
+                            }
+                        } finally {
+                            isVerifyingReader = false
+                        }
+                    }
+                },
+                enabled = !isVerifyingReader && !isVerifyingEditor,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.primary
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+            ) {
+                if (isVerifyingReader) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(
+                    text = if (isVerifyingReader) "Verificando..." else "Guardar y probar conexión",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            // Sección exclusiva del flavor admin (CLOUD_UPLOAD_ENABLED = true)
+            if (uploadEnabled) {
+                HorizontalDivider(
+                    color = FastiTheme.colors.outlineVariant,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CloudUpload,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Modo Editor (subir planillas)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (cloudSettings.hasEditorConfig) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "Activo",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = editorPasswordInput,
+                    onValueChange = { editorPasswordInput = it },
+                    label = { Text("Contraseña de editor") },
+                    placeholder = { Text("Clave para publicar planillas en la nube") },
+                    singleLine = true,
+                    visualTransformation = if (showEditorPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false
+                    ),
+                    trailingIcon = {
+                        IconButton(onClick = { showEditorPassword = !showEditorPassword }) {
+                            Icon(
+                                imageVector = if (showEditorPassword) {
+                                    Icons.Outlined.VisibilityOff
+                                } else {
+                                    Icons.Outlined.Visibility
+                                },
+                                contentDescription = if (showEditorPassword) "Ocultar" else "Mostrar"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        if (isVerifyingReader || isVerifyingEditor) return@OutlinedButton
+                        coroutineScope.launch {
+                            isVerifyingEditor = true
+                            try {
+                                when (val result = onVerifyEditor(storeIdInput, editorPasswordInput)) {
+                                    is CloudApiResult.Success -> {
+                                        onShowFeedback("Modo Editor verificado y activado.")
+                                    }
+                                    is CloudApiResult.Error -> {
+                                        onShowFeedback(result.message)
+                                    }
+                                }
+                            } finally {
+                                isVerifyingEditor = false
+                            }
+                        }
+                    },
+                    enabled = !isVerifyingReader && !isVerifyingEditor,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    if (isVerifyingEditor) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = if (isVerifyingEditor) "Verificando..." else "Guardar clave de editor",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            if (cloudSettings.hasReaderConfig || cloudSettings.hasEditorConfig) {
+                TextButton(
+                    onClick = {
+                        storeIdInput = ""
+                        readerPasswordInput = ""
+                        editorPasswordInput = ""
+                        onClearCredentials()
+                    },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text(
+                        text = "Desconectar tienda",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
     }
 }
 

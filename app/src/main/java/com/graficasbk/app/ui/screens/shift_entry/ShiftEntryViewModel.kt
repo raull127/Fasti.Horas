@@ -3,6 +3,8 @@ package com.graficasbk.app.ui.screens.shift_entry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.graficasbk.app.data.preferences.ManualShiftStore
+import com.graficasbk.app.data.remote.NoOpManualShiftStore
 import com.graficasbk.app.data.repository.ScheduleRepository
 import com.graficasbk.app.domain.calculator.RestPeriodChecker
 import com.graficasbk.app.domain.calculator.RestPeriodViolation
@@ -50,7 +52,8 @@ data class ShiftEntryUiState(
 
 class ShiftEntryViewModel(
     private val repository: ScheduleRepository,
-    initialDateIso: String?
+    initialDateIso: String?,
+    private val manualShiftStore: ManualShiftStore = NoOpManualShiftStore
 ) : ViewModel() {
 
     private val initialDate: LocalDate = initialDateIso
@@ -121,6 +124,7 @@ class ShiftEntryViewModel(
             )
 
             repository.saveShift(shift, recordHistory = true)
+            manualShiftStore.markManual(current.employeeLegajo, current.selectedDate)
 
             val allShifts = repository.getAllShiftsForEmployee(current.employeeLegajo)
             val triggeredViolations = RestPeriodChecker.findViolations(allShifts).filter {
@@ -149,6 +153,7 @@ class ShiftEntryViewModel(
                 date = current.selectedDate,
                 recordHistory = true
             )
+            manualShiftStore.clearManual(current.employeeLegajo, current.selectedDate)
             loadForDate(current.selectedDate)
             onDeleted()
         }
@@ -220,11 +225,12 @@ class ShiftEntryViewModel(
     companion object {
         fun factory(
             repository: ScheduleRepository,
-            initialDateIso: String?
+            initialDateIso: String?,
+            manualShiftStore: ManualShiftStore = NoOpManualShiftStore
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return ShiftEntryViewModel(repository, initialDateIso) as T
+                return ShiftEntryViewModel(repository, initialDateIso, manualShiftStore) as T
             }
         }
     }

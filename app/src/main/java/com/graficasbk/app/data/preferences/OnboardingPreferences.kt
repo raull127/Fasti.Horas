@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class TutorialTab(val label: String, val description: String) {
-    HOME("Inicio", "Botón + Cargar, Alertas y Menú"),
+    HOME("Inicio", "Botón Cargar, Sincronización, Alertas y Menú"),
     CALENDAR("Mi Calendario", "Opciones del día"),
     TEAM("Equipo", "Opciones de la planilla"),
     STATS("Datos", "Compartir y respaldar datos")
@@ -14,7 +14,6 @@ enum class TutorialTab(val label: String, val description: String) {
 
 enum class TutorialTip(val tab: TutorialTab) {
     HOME_FAB_HINT(TutorialTab.HOME),
-    HOME_FAB_MENU(TutorialTab.HOME),
     HOME_NOTIFICATIONS(TutorialTab.HOME),
     CALENDAR_EDIT_CARD(TutorialTab.CALENDAR),
     TEAM_SCAN_AND_PHOTO(TutorialTab.TEAM),
