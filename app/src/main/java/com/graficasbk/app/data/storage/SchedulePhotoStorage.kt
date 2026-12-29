@@ -27,6 +27,14 @@ object SchedulePhotoStorage {
     const val EXPORT_MAX_EDGE_PX = 1200
     const val EXPORT_JPEG_QUALITY = 60
 
+    const val LOCAL_PHOTO_RETENTION_DAYS = 60L
+
+    const val EXPORT_PHOTO_MAX_AGE_DAYS = 30L
+
+    private val PHOTO_FILE_DATE_REGEX = Regex(
+        """^grafica_(?:[A-Za-z0-9_-]+_)?(\d{4}-\d{2}-\d{2})_.*\.jpg$"""
+    )
+
     fun photosDirectory(context: Context): File {
         val dir = File(context.filesDir, PHOTOS_FOLDER)
         if (!dir.exists()) {
@@ -35,8 +43,26 @@ object SchedulePhotoStorage {
         return dir
     }
 
-    fun buildPhotoFileName(date: LocalDate, timestampMillis: Long): String {
-        return "grafica_${date}_$timestampMillis.jpg"
+    private fun sanitizeOwner(ownerLegajo: String?): String? {
+        val clean = ownerLegajo
+            ?.trim()
+            ?.uppercase()
+            ?.replace(Regex("[^A-Z0-9-]"), "")
+            ?.takeIf { it.isNotBlank() }
+        return clean
+    }
+
+    fun buildPhotoFileName(
+        date: LocalDate,
+        timestampMillis: Long,
+        ownerLegajo: String? = null
+    ): String {
+        val owner = sanitizeOwner(ownerLegajo)
+        return if (owner != null) {
+            "grafica_${owner}_${date}_$timestampMillis.jpg"
+        } else {
+            "grafica_${date}_$timestampMillis.jpg"
+        }
     }
 
     fun computeSubsampleFactor(
@@ -133,47 +159,50 @@ object SchedulePhotoStorage {
     suspend fun promoteStagedPhotoToDate(
         context: Context,
         stagedFile: File,
-        date: LocalDate
+        date: LocalDate,
+        ownerLegajo: String? = null
     ): File = withContext(Dispatchers.IO) {
         val dir = photosDirectory(context)
-        val targetFile = File(dir, buildPhotoFileName(date, System.currentTimeMillis()))
+        val targetFile = File(dir, buildPhotoFileName(date, System.currentTimeMillis(), ownerLegajo))
         if (!stagedFile.renameTo(targetFile)) {
             stagedFile.copyTo(targetFile, overwrite = true)
             runCatching { stagedFile.delete() }
         }
-        cleanupOldPhotosForDate(dir, date, keepFileName = targetFile.name)
+        cleanupOldPhotosForDate(dir, date, keepFileName = targetFile.name, ownerLegajo = ownerLegajo)
         targetFile
     }
 
     suspend fun importStagedPhotoToDate(
         context: Context,
         stagedFile: File,
-        date: LocalDate
+        date: LocalDate,
+        ownerLegajo: String? = null
     ): File? = withContext(Dispatchers.IO) {
         if (!isValidImageFile(stagedFile)) {
             deleteFileSafely(stagedFile)
             return@withContext null
         }
-        promoteStagedPhotoToDate(context, stagedFile, date)
+        promoteStagedPhotoToDate(context, stagedFile, date, ownerLegajo)
     }
 
     suspend fun saveSchedulePhoto(
         context: Context,
         sourceUri: Uri,
         date: LocalDate,
-        maxEdgePx: Int = DEFAULT_MAX_EDGE_PX
+        maxEdgePx: Int = DEFAULT_MAX_EDGE_PX,
+        ownerLegajo: String? = null
     ): File = withContext(Dispatchers.IO) {
         val dir = photosDirectory(context)
         val now = System.currentTimeMillis()
         val tempOutput = File(dir, ".out_${date}_$now.jpg")
-        val targetFile = File(dir, buildPhotoFileName(date, now))
+        val targetFile = File(dir, buildPhotoFileName(date, now, ownerLegajo))
         try {
             decodeAndCompressToFile(context, sourceUri, tempOutput, maxEdgePx)
             if (!tempOutput.renameTo(targetFile)) {
                 tempOutput.copyTo(targetFile, overwrite = true)
                 tempOutput.delete()
             }
-            cleanupOldPhotosForDate(dir, date, keepFileName = targetFile.name)
+            cleanupOldPhotosForDate(dir, date, keepFileName = targetFile.name, ownerLegajo = ownerLegajo)
             targetFile
         } catch (error: Throwable) {
             runCatching { tempOutput.delete() }
@@ -195,6 +224,40 @@ object SchedulePhotoStorage {
                 }
             }
         }
+    }
+
+    fun isDateWithinRetention(
+        date: LocalDate,
+        maxAgeDays: Long,
+        referenceDate: LocalDate = LocalDate.now()
+    ): Boolean {
+        val cutoffDate = referenceDate.minusDays(maxAgeDays.coerceAtLeast(0L))
+        return !date.isBefore(cutoffDate)
+    }
+
+    fun extractDateFromPhotoFileName(fileName: String): LocalDate? {
+        val dateIso = PHOTO_FILE_DATE_REGEX.matchEntire(fileName)?.groupValues?.getOrNull(1)
+            ?: return null
+        return runCatching { LocalDate.parse(dateIso) }.getOrNull()
+    }
+
+    fun purgeExpiredPhotosInDirectory(
+        directory: File,
+        maxAgeDays: Long = LOCAL_PHOTO_RETENTION_DAYS,
+        referenceDate: LocalDate = LocalDate.now()
+    ): Int {
+        if (!directory.exists() || !directory.isDirectory) return 0
+        var deletedCount = 0
+        directory.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val photoDate = extractDateFromPhotoFileName(file.name) ?: return@forEach
+            if (!isDateWithinRetention(photoDate, maxAgeDays, referenceDate)) {
+                if (runCatching { file.delete() }.getOrDefault(false)) {
+                    deletedCount++
+                }
+            }
+        }
+        return deletedCount
     }
 
     private fun decodeAndCompressToFile(
@@ -308,9 +371,15 @@ object SchedulePhotoStorage {
     private fun cleanupOldPhotosForDate(
         directory: File,
         date: LocalDate,
-        keepFileName: String
+        keepFileName: String,
+        ownerLegajo: String? = null
     ) {
-        val prefix = "grafica_${date}_"
+        val owner = sanitizeOwner(ownerLegajo)
+        val prefix = if (owner != null) {
+            "grafica_${owner}_${date}_"
+        } else {
+            "grafica_${date}_"
+        }
         directory.listFiles()
             ?.filter { it.isFile && it.name.startsWith(prefix) && it.name != keepFileName }
             ?.forEach { oldFile -> runCatching { oldFile.delete() } }

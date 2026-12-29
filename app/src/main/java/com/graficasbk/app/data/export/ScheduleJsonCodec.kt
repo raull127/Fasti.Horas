@@ -84,7 +84,8 @@ object ScheduleJsonCodec {
                     durationMinutes = minutes,
                     durationFormatted = ShiftHoursCalculator.formatDuration(minutes),
                     scheduleVersion = shift.scheduleVersion,
-                    displayOrder = shift.displayOrder
+                    displayOrder = shift.displayOrder,
+                    storeName = shift.storeName?.trim()?.ifBlank { null }
                 )
             }
 
@@ -268,7 +269,7 @@ object ScheduleJsonCodec {
                 status = status,
                 startTime = startTime,
                 endTime = endTime,
-                storeName = storeName.ifBlank { null },
+                storeName = exported.storeName?.trim()?.ifBlank { null } ?: storeName.ifBlank { null },
                 scheduleVersion = exported.scheduleVersion.coerceAtLeast(1),
                 displayOrder = exported.displayOrder
             )

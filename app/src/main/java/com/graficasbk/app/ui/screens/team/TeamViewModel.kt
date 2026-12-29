@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.graficasbk.app.data.remote.CloudSyncManager
+import com.graficasbk.app.data.remote.CloudSyncUploadResult
 import com.graficasbk.app.data.repository.ScheduleRepository
 import com.graficasbk.app.data.storage.SchedulePhotoStorage
 import com.graficasbk.app.domain.calculator.RestPeriodChecker
@@ -39,14 +41,21 @@ data class TeamUiState(
     val selectedDate: LocalDate = LocalDate.now(),
     val entries: List<TeamShiftEntry> = emptyList(),
     val dailyMeta: DailyScheduleMeta? = null,
+    val recentEmployees: List<EmployeeProfile> = emptyList(),
     val searchQuery: String = "",
     val currentUserShift: WorkShift? = null,
     val scanProgressText: String? = null,
     val reviewSession: ScanReviewSession? = null,
-    val feedbackMessage: String? = null
+    val feedbackMessage: String? = null,
+    val cloudUploadProgressText: String? = null,
+    val cloudUploadNeedsEditorConfig: Boolean = false,
+    val recentUploadDatesCount: Int? = null
 ) {
     val isProcessingPhoto: Boolean
         get() = scanProgressText != null
+
+    val isUploadingToCloud: Boolean
+        get() = cloudUploadProgressText != null
 
     fun isCoverOtherStore(shift: WorkShift): Boolean {
         if (shift.status != ShiftStatus.WORKING) return false
@@ -150,6 +159,13 @@ data class TeamUiState(
     }
 }
 
+private data class TeamRepoData(
+    val entries: List<TeamShiftEntry>,
+    val meta: DailyScheduleMeta?,
+    val currentUser: EmployeeProfile?,
+    val recentEmployees: List<EmployeeProfile>
+)
+
 private data class TeamUiOverlays(
     val searchQuery: String,
     val scanProgressText: String?,
@@ -157,9 +173,16 @@ private data class TeamUiOverlays(
     val feedbackMessage: String?
 )
 
+private data class CloudUploadUiOverlay(
+    val progressText: String?,
+    val needsEditorConfig: Boolean,
+    val recentDatesCount: Int?
+)
+
 class TeamViewModel(
     private val repository: ScheduleRepository,
-    private val recognizer: ScheduleImageRecognizer
+    private val recognizer: ScheduleImageRecognizer,
+    private val cloudSyncManager: CloudSyncManager? = null
 ) : ViewModel() {
 
     private val spanishLocale = Locale.forLanguageTag("es-AR")
@@ -170,6 +193,17 @@ class TeamViewModel(
     private val scanProgressText = MutableStateFlow<String?>(null)
     private val reviewSession = MutableStateFlow<ScanReviewSession?>(null)
     private val feedbackMessage = MutableStateFlow<String?>(null)
+    private val cloudUploadProgressText = MutableStateFlow<String?>(null)
+    private val cloudUploadNeedsEditorConfig = MutableStateFlow(false)
+    private val recentUploadDatesCount = MutableStateFlow<Int?>(null)
+
+    private val recentEmployeesFlow: StateFlow<List<EmployeeProfile>> =
+        repository.observeRecentEmployees(daysBack = 30L)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyList()
+            )
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<TeamUiState> = selectedDate
@@ -177,9 +211,10 @@ class TeamViewModel(
             val repoDataFlow = combine(
                 repository.observeTeamShiftsForDate(date),
                 repository.observeDailyMeta(date),
-                repository.observeCurrentUser()
-            ) { entries, meta, currentUser ->
-                Triple(entries, meta, currentUser)
+                repository.observeCurrentUser(),
+                recentEmployeesFlow
+            ) { entries, meta, currentUser, recentEmployees ->
+                TeamRepoData(entries, meta, currentUser, recentEmployees)
             }
 
             val overlaysFlow = combine(
@@ -191,20 +226,32 @@ class TeamViewModel(
                 TeamUiOverlays(query, progress, session, message)
             }
 
-            combine(repoDataFlow, overlaysFlow) { (entries, meta, currentUser), overlays ->
-                val myShift = currentUser?.let { user ->
-                    entries.firstOrNull { it.employee.legajo == user.legajo }?.shift
+            val cloudOverlayFlow = combine(
+                cloudUploadProgressText,
+                cloudUploadNeedsEditorConfig,
+                recentUploadDatesCount
+            ) { uploadProgress, needsConfig, recentCount ->
+                CloudUploadUiOverlay(uploadProgress, needsConfig, recentCount)
+            }
+
+            combine(repoDataFlow, overlaysFlow, cloudOverlayFlow) { repoData, overlays, cloud ->
+                val myShift = repoData.currentUser?.let { user ->
+                    repoData.entries.firstOrNull { it.employee.legajo == user.legajo }?.shift
                 }
                 TeamUiState(
                     isLoading = false,
                     selectedDate = date,
-                    entries = entries,
-                    dailyMeta = meta,
+                    entries = repoData.entries,
+                    dailyMeta = repoData.meta,
+                    recentEmployees = repoData.recentEmployees,
                     searchQuery = overlays.searchQuery,
                     currentUserShift = myShift,
                     scanProgressText = overlays.scanProgressText,
                     reviewSession = overlays.reviewSession,
-                    feedbackMessage = overlays.feedbackMessage
+                    feedbackMessage = overlays.feedbackMessage,
+                    cloudUploadProgressText = cloud.progressText,
+                    cloudUploadNeedsEditorConfig = cloud.needsEditorConfig,
+                    recentUploadDatesCount = cloud.recentDatesCount
                 )
             }
         }
@@ -240,6 +287,99 @@ class TeamViewModel(
 
     fun consumeFeedbackMessage() {
         feedbackMessage.value = null
+    }
+
+    fun consumeCloudUploadNeedsEditorConfig() {
+        cloudUploadNeedsEditorConfig.value = false
+    }
+
+    fun refreshRecentUploadCount() {
+        val manager = cloudSyncManager ?: return
+        viewModelScope.launch {
+            recentUploadDatesCount.value = runCatching {
+                manager.getRecentLocalDatesForUpload().size
+            }.getOrNull()
+        }
+    }
+
+    fun uploadSelectedDayToCloud() {
+        if (cloudUploadProgressText.value != null || scanProgressText.value != null) return
+        val manager = cloudSyncManager ?: run {
+            feedbackMessage.value = "Sincronización en la nube no disponible."
+            return
+        }
+        val date = selectedDate.value
+        val formattedDate = date.format(shortDateFormatter)
+
+        viewModelScope.launch {
+            cloudUploadProgressText.value = "Publicando planilla del $formattedDate..."
+            try {
+                when (val result = manager.uploadDayToCloud(date)) {
+                    is CloudSyncUploadResult.Success -> {
+                        val photoLabel = if (result.uploadedPhoto) "horarios y foto" else "solo horarios"
+                        feedbackMessage.value = "Planilla del $formattedDate publicada ($photoLabel)."
+                    }
+                    is CloudSyncUploadResult.Error -> {
+                        if (result.needsEditorConfig) {
+                            cloudUploadNeedsEditorConfig.value = true
+                        } else {
+                            feedbackMessage.value = result.message
+                        }
+                    }
+                }
+            } finally {
+                cloudUploadProgressText.value = null
+            }
+        }
+    }
+
+    fun uploadRecentDaysToCloud() {
+        if (cloudUploadProgressText.value != null || scanProgressText.value != null) return
+        val manager = cloudSyncManager ?: run {
+            feedbackMessage.value = "Sincronización en la nube no disponible."
+            return
+        }
+
+        viewModelScope.launch {
+            cloudUploadProgressText.value = "Buscando planillas recientes..."
+            try {
+                val dates = manager.getRecentLocalDatesForUpload()
+                if (dates.isEmpty()) {
+                    feedbackMessage.value = "No hay planillas recientes para subir."
+                    return@launch
+                }
+
+                val batch = manager.uploadDaysToCloud(dates) { current, total, date ->
+                    val label = date.format(shortDateFormatter)
+                    cloudUploadProgressText.value = "Publicando $current de $total ($label)..."
+                }
+
+                feedbackMessage.value = when {
+                    batch.failedDays == 0 -> {
+                        val daysLabel = if (batch.uploadedDays == 1) "planilla" else "planillas"
+                        val photosLabel = if (batch.uploadedPhotos == 1) "foto" else "fotos"
+                        "Publicadas ${batch.uploadedDays} $daysLabel y ${batch.uploadedPhotos} $photosLabel."
+                    }
+                    batch.uploadedDays == 0 -> {
+                        val err = batch.firstErrorMessage ?: "No se pudieron publicar las planillas."
+                        if (err.contains("editor", ignoreCase = true) ||
+                            err.contains("Ajustes", ignoreCase = true) ||
+                            err.contains("Opciones", ignoreCase = true)
+                        ) {
+                            cloudUploadNeedsEditorConfig.value = true
+                            null
+                        } else {
+                            err
+                        }
+                    }
+                    else -> {
+                        "Publicadas ${batch.uploadedDays} planillas (${batch.uploadedPhotos} fotos). Fallaron ${batch.failedDays}."
+                    }
+                }
+            } finally {
+                cloudUploadProgressText.value = null
+            }
+        }
     }
 
     fun openManualEditForSelectedDate() {
@@ -292,6 +432,54 @@ class TeamViewModel(
             activePageIndex = 0,
             originTeamDate = date
         )
+    }
+
+    fun rescanSavedPhotoForSelectedDate() {
+        if (scanProgressText.value != null) return
+        val current = uiState.value
+        val photoFile = current.availableImageFile ?: run {
+            feedbackMessage.value = "Foto de planilla no disponible."
+            return
+        }
+        val originDate = current.selectedDate
+
+        viewModelScope.launch {
+            scanProgressText.value = "Re-escaneando planilla..."
+            try {
+                val parsed = runCatching {
+                    val lines = recognizer.recognizeLines(photoFile)
+                    BkScheduleParser.parse(lines)
+                }.getOrElse {
+                    ParsedScheduleResult(
+                        detectedDate = originDate,
+                        storeName = current.dailyMeta?.storeName.orEmpty(),
+                        scheduleVersion = 1,
+                        expectedAssignments = null,
+                        expectedTotalHours = null,
+                        rows = emptyList(),
+                        rawLineCount = 0,
+                        warnings = listOf("No se pudo ejecutar el OCR sobre esta foto.")
+                    )
+                }
+
+                reviewSession.value = ScanReviewSession(
+                    pages = listOf(
+                        PendingScannedPage(
+                            stagedImageFile = photoFile,
+                            selectedDate = parsed.detectedDate ?: originDate,
+                            dateDetectedByOcr = parsed.detectedDate != null,
+                            parsedResult = parsed,
+                            isStagedTempFile = false,
+                            replaceExistingDateShifts = true
+                        )
+                    ),
+                    activePageIndex = 0,
+                    originTeamDate = originDate
+                )
+            } finally {
+                scanProgressText.value = null
+            }
+        }
     }
 
     fun analyzeScheduleImages(context: Context, uris: List<Uri>) {
@@ -443,6 +631,7 @@ class TeamViewModel(
         val session = reviewSession.value ?: return
         if (!session.allPagesHaveDate || session.isSaving) return
 
+        val hadScannedPhotos = session.pages.any { it.isStagedTempFile && it.stagedImageFile != null }
         val appContext = context.applicationContext
         val currentEntriesSnapshot = uiState.value.entries
         reviewSession.value = session.copy(isSaving = true)
@@ -541,6 +730,11 @@ class TeamViewModel(
                     totalSavedShifts += shifts.size
                 }
 
+                // Limpiar fotos locales de planillas con más de 60 días (solo al escanear nuevas fotos)
+                if (hadScannedPhotos) {
+                    repository.purgeExpiredSchedulePhotos(appContext = appContext)
+                }
+
                 // Verificar regla legal de descanso (< 12h) y duración de jornada (> 12h o < 4h)
                 if (currentUser != null) {
                     val myShifts = repository.getAllShiftsForEmployee(currentUser.legajo)
@@ -617,12 +811,13 @@ class TeamViewModel(
     companion object {
         fun factory(
             repository: ScheduleRepository,
-            recognizer: ScheduleImageRecognizer
+            recognizer: ScheduleImageRecognizer,
+            cloudSyncManager: CloudSyncManager? = null
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return TeamViewModel(repository, recognizer) as T
+                    return TeamViewModel(repository, recognizer, cloudSyncManager) as T
                 }
             }
     }

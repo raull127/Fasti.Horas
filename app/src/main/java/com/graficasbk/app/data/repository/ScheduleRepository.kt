@@ -1,11 +1,13 @@
 package com.graficasbk.app.data.repository
 
+import android.content.Context
 import androidx.room.withTransaction
 import com.graficasbk.app.data.local.AppDatabase
 import com.graficasbk.app.data.local.entity.DailyScheduleMetaEntity
 import com.graficasbk.app.data.local.entity.EmployeeEntity
 import com.graficasbk.app.data.local.entity.ModificationLogEntity
 import com.graficasbk.app.data.local.entity.WorkShiftEntity
+import com.graficasbk.app.data.storage.SchedulePhotoStorage
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
 import com.graficasbk.app.domain.model.DailyScheduleMeta
 import com.graficasbk.app.domain.model.EmployeeProfile
@@ -13,18 +15,21 @@ import com.graficasbk.app.domain.model.ModificationLog
 import com.graficasbk.app.domain.model.ShiftStatus
 import com.graficasbk.app.domain.model.TeamShiftEntry
 import com.graficasbk.app.domain.model.WorkShift
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import com.graficasbk.app.data.storage.SchedulePhotoStorage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.withContext
-import java.io.File
 
 data class SavedScheduleDay(
     val date: LocalDate,
@@ -32,6 +37,7 @@ data class SavedScheduleDay(
     val hasPhoto: Boolean
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ScheduleRepository(
     private val database: AppDatabase
 ) {
@@ -42,6 +48,21 @@ class ScheduleRepository(
 
     private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val spanishLocale: Locale = Locale.forLanguageTag("es-AR")
+
+    private fun observeOwnerLegajo(): Flow<String> {
+        return employeeDao.observeCurrentUser()
+            .map { it?.legajo ?: DEFAULT_OWNER_LEGAJO }
+            .distinctUntilChanged()
+    }
+
+    private suspend fun currentOwnerLegajo(): String {
+        return employeeDao.getCurrentUser()?.legajo ?: DEFAULT_OWNER_LEGAJO
+    }
+
+    private suspend fun insertModificationLog(log: ModificationLogEntity) {
+        modificationLogDao.insertLog(log)
+        modificationLogDao.trimLogsForOwner(log.ownerLegajo, MAX_MODIFICATION_LOGS_PER_OWNER)
+    }
 
     // --- Perfil / Cuentas Multi-usuario (hasta 3 persistentes) ---
 
@@ -67,6 +88,39 @@ class ScheduleRepository(
 
     suspend fun getAllEmployees(): List<EmployeeProfile> {
         return employeeDao.getAllEmployees().map { it.toDomain() }
+    }
+
+    /**
+     * Observa los empleados distintos que tuvieron alguna asignación en los últimos [daysBack] días
+     * (y fechas futuras cargadas) para la cuenta activa, ordenados alfabéticamente.
+     */
+    fun observeRecentEmployees(daysBack: Long = 30L): Flow<List<EmployeeProfile>> {
+        val fromDateIso = LocalDate.now().minusDays(daysBack.coerceAtLeast(1L)).toString()
+        return observeOwnerLegajo().flatMapLatest { owner ->
+            combine(
+                workShiftDao.observeDistinctEmployeeLegajosSince(owner, fromDateIso),
+                employeeDao.observeAllEmployees()
+            ) { recentLegajos, employeeEntities ->
+                val employeesByLegajo = employeeEntities.associateBy { it.legajo }
+                recentLegajos
+                    .distinct()
+                    .map { legajo ->
+                        employeesByLegajo[legajo]?.toDomain()
+                            ?: EmployeeProfile(
+                                legajo = legajo,
+                                fullName = legajo,
+                                isCurrentUser = false,
+                                isRegisteredAccount = false
+                            )
+                    }
+                    .sortedWith(
+                        compareBy<EmployeeProfile>(
+                            { it.fullName.lowercase(spanishLocale) },
+                            { it.legajo }
+                        )
+                    )
+            }
+        }
     }
 
     suspend fun loginOrRegisterUser(
@@ -129,7 +183,19 @@ class ScheduleRepository(
 
     suspend fun removeRegisteredAccount(legajo: String) {
         val normLegajo = legajo.trim().uppercase()
-        employeeDao.unregisterAccount(normLegajo)
+        val filesToDelete = mutableListOf<File>()
+        database.withTransaction {
+            dailyMetaDao.getAllMetas(normLegajo).forEach { meta ->
+                meta.imageFilePath?.takeIf { it.isNotBlank() }?.let { filesToDelete.add(File(it)) }
+            }
+            workShiftDao.deleteAllForOwner(normLegajo)
+            dailyMetaDao.deleteAllForOwner(normLegajo)
+            modificationLogDao.clearAllLogs(normLegajo)
+            employeeDao.unregisterAccount(normLegajo)
+        }
+        withContext(Dispatchers.IO) {
+            filesToDelete.forEach { SchedulePhotoStorage.deleteFileSafely(it) }
+        }
     }
 
     suspend fun saveCurrentUser(profile: EmployeeProfile) {
@@ -147,10 +213,27 @@ class ScheduleRepository(
             employeeDao.clearCurrentUserFlags()
 
             if (changingLegajo && previousUser != null) {
-                // Migra turnos sin colisión de clave primaria (nunca crashea si el otro legajo ya tiene turnos ese día)
+                // Migra dueño de planillas, horarios propios, metadatos e historial sin colisiones de PK
+                workShiftDao.migrateOwnerLegajoIgnoringConflicts(
+                    oldOwner = previousUser.legajo,
+                    newOwner = normalized.legajo
+                )
                 workShiftDao.migrateEmployeeLegajoIgnoringConflicts(
+                    ownerLegajo = normalized.legajo,
                     oldLegajo = previousUser.legajo,
                     newLegajo = normalized.legajo
+                )
+                dailyMetaDao.migrateOwnerLegajoIgnoringConflicts(
+                    oldOwner = previousUser.legajo,
+                    newOwner = normalized.legajo
+                )
+                modificationLogDao.migrateOwnerLegajo(
+                    oldOwner = previousUser.legajo,
+                    newOwner = normalized.legajo
+                )
+                modificationLogDao.trimLogsForOwner(
+                    ownerLegajo = normalized.legajo,
+                    maxEntries = MAX_MODIFICATION_LOGS_PER_OWNER
                 )
                 employeeDao.unregisterAccount(previousUser.legajo)
             }
@@ -159,11 +242,14 @@ class ScheduleRepository(
         }
     }
 
-    // --- Turnos Laborales (individuales y de equipo) ---
+    // --- Horarios Laborales (aislados por cuenta activa ownerLegajo) ---
 
     fun observeShiftsForEmployee(legajo: String): Flow<List<WorkShift>> {
-        return workShiftDao.observeShiftsForEmployee(legajo.trim().uppercase())
-            .map { entities -> entities.map { it.toDomain() } }
+        val normLegajo = legajo.trim().uppercase()
+        return observeOwnerLegajo().flatMapLatest { owner ->
+            workShiftDao.observeShiftsForEmployee(owner, normLegajo)
+                .map { entities -> entities.map { it.toDomain() } }
+        }
     }
 
     fun observeShiftsInRange(
@@ -171,49 +257,63 @@ class ScheduleRepository(
         startDate: LocalDate,
         endDate: LocalDate
     ): Flow<List<WorkShift>> {
-        return workShiftDao.observeShiftsInRange(
-            legajo = legajo.trim().uppercase(),
-            startDateIso = startDate.toString(),
-            endDateIso = endDate.toString()
-        ).map { entities -> entities.map { it.toDomain() } }
+        val normLegajo = legajo.trim().uppercase()
+        return observeOwnerLegajo().flatMapLatest { owner ->
+            workShiftDao.observeShiftsInRange(
+                ownerLegajo = owner,
+                legajo = normLegajo,
+                startDateIso = startDate.toString(),
+                endDateIso = endDate.toString()
+            ).map { entities -> entities.map { it.toDomain() } }
+        }
     }
 
     fun observeTeamShiftsForDate(date: LocalDate): Flow<List<TeamShiftEntry>> {
-        return combine(
-            workShiftDao.observeShiftsByDate(date.toString()),
-            employeeDao.observeAllEmployees()
-        ) { shiftEntities, employeeEntities ->
-            val employeesByLegajo = employeeEntities.associateBy { it.legajo }
-            shiftEntities.map { shiftEntity ->
-                val shift = shiftEntity.toDomain()
-                val employee = employeesByLegajo[shift.employeeLegajo]?.toDomain()
-                    ?: EmployeeProfile(
-                        legajo = shift.employeeLegajo,
-                        fullName = shift.employeeLegajo,
-                        storeName = shift.storeName.orEmpty(),
-                        isCurrentUser = false,
-                        isRegisteredAccount = false
-                    )
-                TeamShiftEntry(employee = employee, shift = shift)
+        return observeOwnerLegajo().flatMapLatest { owner ->
+            combine(
+                workShiftDao.observeShiftsByDate(owner, date.toString()),
+                employeeDao.observeAllEmployees()
+            ) { shiftEntities, employeeEntities ->
+                val employeesByLegajo = employeeEntities.associateBy { it.legajo }
+                shiftEntities.map { shiftEntity ->
+                    val shift = shiftEntity.toDomain()
+                    val employee = employeesByLegajo[shift.employeeLegajo]?.toDomain()
+                        ?: EmployeeProfile(
+                            legajo = shift.employeeLegajo,
+                            fullName = shift.employeeLegajo,
+                            storeName = shift.storeName.orEmpty(),
+                            isCurrentUser = false,
+                            isRegisteredAccount = false
+                        )
+                    TeamShiftEntry(employee = employee, shift = shift)
+                }
             }
         }
     }
 
+    suspend fun getTeamShiftsForDate(date: LocalDate): List<TeamShiftEntry> {
+        return observeTeamShiftsForDate(date).first()
+    }
+
     suspend fun getShift(legajo: String, date: LocalDate): WorkShift? {
+        val owner = currentOwnerLegajo()
         return workShiftDao.getShift(
+            ownerLegajo = owner,
             legajo = legajo.trim().uppercase(),
             dateIso = date.toString()
         )?.toDomain()
     }
 
     suspend fun getAllShiftsForEmployee(legajo: String): List<WorkShift> {
-        return workShiftDao.getAllShiftsForEmployee(legajo.trim().uppercase())
+        val owner = currentOwnerLegajo()
+        return workShiftDao.getAllShiftsForEmployee(owner, legajo.trim().uppercase())
             .map { it.toDomain() }
     }
 
     suspend fun getAllTeamSchedules(): List<Pair<EmployeeProfile, List<WorkShift>>> {
+        val owner = currentOwnerLegajo()
         val employees = employeeDao.getAllEmployees().map { it.toDomain() }
-        val shiftsByLegajo = workShiftDao.getAllShifts()
+        val shiftsByLegajo = workShiftDao.getAllShifts(owner)
             .map { it.toDomain() }
             .groupBy { it.employeeLegajo }
 
@@ -239,15 +339,17 @@ class ScheduleRepository(
 
     suspend fun saveShift(shift: WorkShift, recordHistory: Boolean = true) {
         database.withTransaction {
-            saveShiftInternal(shift, recordHistory)
+            val owner = currentOwnerLegajo()
+            saveShiftInternal(owner, shift, recordHistory)
         }
     }
 
     suspend fun saveShifts(shifts: List<WorkShift>, recordHistory: Boolean = true) {
         if (shifts.isEmpty()) return
         database.withTransaction {
+            val owner = currentOwnerLegajo()
             for (shift in shifts) {
-                saveShiftInternal(shift, recordHistory)
+                saveShiftInternal(owner, shift, recordHistory)
             }
         }
     }
@@ -275,6 +377,7 @@ class ScheduleRepository(
         database.withTransaction {
             val currentUser = employeeDao.getCurrentUser()
             val currentLegajo = currentUser?.legajo
+            val owner = currentLegajo ?: DEFAULT_OWNER_LEGAJO
 
             if (employees.isNotEmpty()) {
                 val normalizedEmployees = employees.map { emp ->
@@ -306,30 +409,38 @@ class ScheduleRepository(
             for (shift in shifts) {
                 val normLegajo = shift.employeeLegajo.trim().uppercase()
                 val shouldLog = recordHistoryForCurrentUser && (normLegajo == currentLegajo)
-                saveShiftInternal(shift.copy(employeeLegajo = normLegajo), recordHistory = shouldLog)
+                saveShiftInternal(
+                    owner = owner,
+                    shift = shift.copy(employeeLegajo = normLegajo),
+                    recordHistory = shouldLog
+                )
             }
 
             for (meta in dailyMetas) {
-                val existing = dailyMetaDao.getMetaByDate(meta.date.toString())?.toDomain()
+                val existing = dailyMetaDao.getMetaByDate(owner, meta.date.toString())?.toDomain()
                 val merged = DailyScheduleMeta(
                     date = meta.date,
                     storeName = meta.storeName.trim().ifBlank { existing?.storeName.orEmpty() },
                     scheduleVersion = meta.scheduleVersion.coerceAtLeast(1),
-                    // Si el archivo importado trae foto nueva, se actualiza; si no, se conserva la foto local
                     imageFilePath = meta.imageFilePath?.takeIf { it.isNotBlank() } ?: existing?.imageFilePath,
                     expectedAssignments = meta.expectedAssignments ?: existing?.expectedAssignments,
                     expectedTotalHours = meta.expectedTotalHours ?: existing?.expectedTotalHours
                 )
-                dailyMetaDao.upsertMeta(merged.toEntity())
+                dailyMetaDao.upsertMeta(merged.toEntity(owner))
             }
         }
     }
 
-    private suspend fun saveShiftInternal(shift: WorkShift, recordHistory: Boolean) {
+    private suspend fun saveShiftInternal(
+        owner: String,
+        shift: WorkShift,
+        recordHistory: Boolean
+    ) {
         val normalizedShift = shift.copy(
             employeeLegajo = shift.employeeLegajo.trim().uppercase()
         )
         val existing = workShiftDao.getShift(
+            ownerLegajo = owner,
             legajo = normalizedShift.employeeLegajo,
             dateIso = normalizedShift.date.toString()
         )?.toDomain()
@@ -339,11 +450,12 @@ class ScheduleRepository(
         } ?: "Sin datos"
         val newSummary = ShiftHoursCalculator.formatShiftSummary(normalizedShift)
 
-        workShiftDao.upsertShift(normalizedShift.toEntity())
+        workShiftDao.upsertShift(normalizedShift.toEntity(owner))
 
         if (recordHistory && previousSummary != newSummary) {
-            modificationLogDao.insertLog(
+            insertModificationLog(
                 ModificationLogEntity(
+                    ownerLegajo = owner,
                     timestampMillis = System.currentTimeMillis(),
                     shiftDateIso = normalizedShift.date.toString(),
                     employeeLegajo = normalizedShift.employeeLegajo,
@@ -362,12 +474,14 @@ class ScheduleRepository(
     ) {
         val normalizedLegajo = legajo.trim().uppercase()
         database.withTransaction {
-            val existing = workShiftDao.getShift(normalizedLegajo, date.toString())?.toDomain()
+            val owner = currentOwnerLegajo()
+            val existing = workShiftDao.getShift(owner, normalizedLegajo, date.toString())?.toDomain()
             if (existing != null) {
-                workShiftDao.deleteShift(normalizedLegajo, date.toString())
+                workShiftDao.deleteShift(owner, normalizedLegajo, date.toString())
                 if (recordHistory) {
-                    modificationLogDao.insertLog(
+                    insertModificationLog(
                         ModificationLogEntity(
+                            ownerLegajo = owner,
                             timestampMillis = System.currentTimeMillis(),
                             shiftDateIso = date.toString(),
                             employeeLegajo = normalizedLegajo,
@@ -381,26 +495,65 @@ class ScheduleRepository(
         }
     }
 
-    // --- Metadatos diarios (incluye ruta de foto original) ---
+    // --- Metadatos diarios (incluye ruta de foto original, aislados por ownerLegajo) ---
 
     fun observeDailyMeta(date: LocalDate): Flow<DailyScheduleMeta?> {
-        return dailyMetaDao.observeMetaByDate(date.toString()).map { it?.toDomain() }
+        return observeOwnerLegajo().flatMapLatest { owner ->
+            dailyMetaDao.observeMetaByDate(owner, date.toString()).map { it?.toDomain() }
+        }
     }
 
     suspend fun getDailyMeta(date: LocalDate): DailyScheduleMeta? {
-        return dailyMetaDao.getMetaByDate(date.toString())?.toDomain()
+        val owner = currentOwnerLegajo()
+        return dailyMetaDao.getMetaByDate(owner, date.toString())?.toDomain()
     }
 
     suspend fun getAllDailyMetas(): List<DailyScheduleMeta> {
-        return dailyMetaDao.getAllMetas().map { it.toDomain() }
+        val owner = currentOwnerLegajo()
+        return dailyMetaDao.getAllMetas(owner).map { it.toDomain() }
     }
 
     suspend fun saveDailyMeta(meta: DailyScheduleMeta) {
-        dailyMetaDao.upsertMeta(meta.toEntity())
+        val owner = currentOwnerLegajo()
+        dailyMetaDao.upsertMeta(meta.toEntity(owner))
     }
 
     suspend fun clearDailyMetaImage(date: LocalDate) {
-        dailyMetaDao.clearImagePath(date.toString())
+        val owner = currentOwnerLegajo()
+        dailyMetaDao.clearImagePath(owner, date.toString())
+    }
+
+    suspend fun purgeExpiredSchedulePhotos(
+        appContext: Context,
+        maxAgeDays: Long = SchedulePhotoStorage.LOCAL_PHOTO_RETENTION_DAYS,
+        referenceDate: LocalDate = LocalDate.now()
+    ): Int {
+        val filesToDelete = mutableListOf<File>()
+        database.withTransaction {
+            val owner = currentOwnerLegajo()
+            val allMetas = dailyMetaDao.getAllMetas(owner)
+            for (meta in allMetas) {
+                val path = meta.imageFilePath?.takeIf { it.isNotBlank() } ?: continue
+                val date = runCatching { LocalDate.parse(meta.dateIso) }.getOrNull() ?: continue
+                if (!SchedulePhotoStorage.isDateWithinRetention(date, maxAgeDays, referenceDate)) {
+                    filesToDelete.add(File(path))
+                    dailyMetaDao.clearImagePath(owner, meta.dateIso)
+                }
+            }
+        }
+        return withContext(Dispatchers.IO) {
+            var deletedCount = 0
+            for (file in filesToDelete) {
+                if (file.exists() && runCatching { file.delete() }.getOrDefault(false)) {
+                    deletedCount++
+                }
+            }
+            deletedCount + SchedulePhotoStorage.purgeExpiredPhotosInDirectory(
+                directory = SchedulePhotoStorage.photosDirectory(appContext),
+                maxAgeDays = maxAgeDays,
+                referenceDate = referenceDate
+            )
+        }
     }
 
     suspend fun deleteTeamScheduleForDate(
@@ -410,11 +563,13 @@ class ScheduleRepository(
         val dateIso = date.toString()
         database.withTransaction {
             val currentUser = employeeDao.getCurrentUser()
+            val owner = currentUser?.legajo ?: DEFAULT_OWNER_LEGAJO
             if (recordHistoryForCurrentUser && currentUser != null) {
-                val existing = workShiftDao.getShift(currentUser.legajo, dateIso)?.toDomain()
+                val existing = workShiftDao.getShift(owner, currentUser.legajo, dateIso)?.toDomain()
                 if (existing != null) {
-                    modificationLogDao.insertLog(
+                    insertModificationLog(
                         ModificationLogEntity(
+                            ownerLegajo = owner,
                             timestampMillis = System.currentTimeMillis(),
                             shiftDateIso = dateIso,
                             employeeLegajo = currentUser.legajo,
@@ -425,34 +580,36 @@ class ScheduleRepository(
                     )
                 }
             }
-            workShiftDao.deleteAllShiftsByDate(dateIso)
-            dailyMetaDao.deleteMetaByDate(dateIso)
+            workShiftDao.deleteAllShiftsByDate(owner, dateIso)
+            dailyMetaDao.deleteMetaByDate(owner, dateIso)
         }
     }
 
     fun observeSavedScheduleDays(): Flow<List<SavedScheduleDay>> {
-        return combine(
-            workShiftDao.observeDatesWithShifts(),
-            dailyMetaDao.observeAllMetas()
-        ) { shiftDateIsos, metaEntities ->
-            val metasByDate = metaEntities.associateBy { it.dateIso }
-            val allDateIsos = (shiftDateIsos + metaEntities.map { it.dateIso }).distinct()
+        return observeOwnerLegajo().flatMapLatest { owner ->
+            combine(
+                workShiftDao.observeDatesWithShifts(owner),
+                dailyMetaDao.observeAllMetas(owner)
+            ) { shiftDateIsos, metaEntities ->
+                val metasByDate = metaEntities.associateBy { it.dateIso }
+                val allDateIsos = (shiftDateIsos + metaEntities.map { it.dateIso }).distinct()
 
-            allDateIsos
-                .mapNotNull { iso -> runCatching { LocalDate.parse(iso) }.getOrNull() }
-                .sortedDescending()
-                .map { date ->
-                    val path = metasByDate[date.toString()]?.imageFilePath?.takeIf { it.isNotBlank() }
-                    val fileExists = path?.let {
-                        val file = File(it)
-                        file.exists() && file.length() > 0L
-                    } == true
-                    SavedScheduleDay(
-                        date = date,
-                        imageFilePath = if (fileExists) path else null,
-                        hasPhoto = fileExists
-                    )
-                }
+                allDateIsos
+                    .mapNotNull { iso -> runCatching { LocalDate.parse(iso) }.getOrNull() }
+                    .sortedDescending()
+                    .map { date ->
+                        val path = metasByDate[date.toString()]?.imageFilePath?.takeIf { it.isNotBlank() }
+                        val fileExists = path?.let {
+                            val file = File(it)
+                            file.exists() && file.length() > 0L
+                        } == true
+                        SavedScheduleDay(
+                            date = date,
+                            imageFilePath = if (fileExists) path else null,
+                            hasPhoto = fileExists
+                        )
+                    }
+            }
         }.flowOn(Dispatchers.IO)
     }
 
@@ -464,17 +621,19 @@ class ScheduleRepository(
         val filesToDelete = mutableListOf<File>()
         database.withTransaction {
             val currentUser = employeeDao.getCurrentUser()
+            val owner = currentUser?.legajo ?: DEFAULT_OWNER_LEGAJO
             for (date in dates) {
                 val dateIso = date.toString()
-                val meta = dailyMetaDao.getMetaByDate(dateIso)
+                val meta = dailyMetaDao.getMetaByDate(owner, dateIso)
                 meta?.imageFilePath?.takeIf { it.isNotBlank() }?.let { path ->
                     filesToDelete.add(File(path))
                 }
                 if (recordHistoryForCurrentUser && currentUser != null) {
-                    val existing = workShiftDao.getShift(currentUser.legajo, dateIso)?.toDomain()
+                    val existing = workShiftDao.getShift(owner, currentUser.legajo, dateIso)?.toDomain()
                     if (existing != null) {
-                        modificationLogDao.insertLog(
+                        insertModificationLog(
                             ModificationLogEntity(
+                                ownerLegajo = owner,
                                 timestampMillis = System.currentTimeMillis(),
                                 shiftDateIso = dateIso,
                                 employeeLegajo = currentUser.legajo,
@@ -485,8 +644,8 @@ class ScheduleRepository(
                         )
                     }
                 }
-                workShiftDao.deleteAllShiftsByDate(dateIso)
-                dailyMetaDao.deleteMetaByDate(dateIso)
+                workShiftDao.deleteAllShiftsByDate(owner, dateIso)
+                dailyMetaDao.deleteMetaByDate(owner, dateIso)
             }
         }
         withContext(Dispatchers.IO) {
@@ -494,16 +653,19 @@ class ScheduleRepository(
         }
     }
 
-    // --- Historial de Modificaciones ---
+    // --- Historial de Modificaciones (aislado por ownerLegajo, máx. 100 entradas) ---
 
     fun observeModificationLogs(): Flow<List<ModificationLog>> {
-        return modificationLogDao.observeAllLogs().map { entities ->
-            entities.map { it.toDomain() }
+        return observeOwnerLegajo().flatMapLatest { owner ->
+            modificationLogDao.observeAllLogs(owner).map { entities ->
+                entities.map { it.toDomain() }
+            }
         }
     }
 
     suspend fun clearModificationLogs() {
-        modificationLogDao.clearAllLogs()
+        val owner = currentOwnerLegajo()
+        modificationLogDao.clearAllLogs(owner)
     }
 
     // --- Conversores internos ---
@@ -535,7 +697,8 @@ class ScheduleRepository(
         displayOrder = displayOrder
     )
 
-    private fun WorkShift.toEntity() = WorkShiftEntity(
+    private fun WorkShift.toEntity(ownerLegajo: String) = WorkShiftEntity(
+        ownerLegajo = ownerLegajo,
         dateIso = date.toString(),
         employeeLegajo = employeeLegajo,
         status = status.name,
@@ -565,7 +728,8 @@ class ScheduleRepository(
         expectedTotalHours = expectedTotalHours
     )
 
-    private fun DailyScheduleMeta.toEntity() = DailyScheduleMetaEntity(
+    private fun DailyScheduleMeta.toEntity(ownerLegajo: String) = DailyScheduleMetaEntity(
+        ownerLegajo = ownerLegajo,
         dateIso = date.toString(),
         storeName = storeName.trim(),
         scheduleVersion = scheduleVersion.coerceAtLeast(1),
@@ -576,5 +740,7 @@ class ScheduleRepository(
 
     companion object {
         const val MAX_REGISTERED_ACCOUNTS = 3
+        const val MAX_MODIFICATION_LOGS_PER_OWNER = 100
+        private const val DEFAULT_OWNER_LEGAJO = ""
     }
 }

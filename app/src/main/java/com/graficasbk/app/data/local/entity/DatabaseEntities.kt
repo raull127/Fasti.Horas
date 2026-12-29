@@ -15,12 +15,13 @@ data class EmployeeEntity(
 
 @Entity(
     tableName = "work_shifts",
-    primaryKeys = ["dateIso", "employeeLegajo"]
+    primaryKeys = ["ownerLegajo", "dateIso", "employeeLegajo"]
 )
 data class WorkShiftEntity(
-    val dateIso: String,           // Ej: "2026-12-02"
-    val employeeLegajo: String,    // Ej: "B00001"
-    val status: String,            // "WORKING" o "OFF"
+    val ownerLegajo: String = "",
+    val dateIso: String,              // Ej: "2026-12-02"
+    val employeeLegajo: String,       // Ej: "B00001"
+    val status: String,               // "WORKING" o "OFF"
     val startTimeIso: String? = null, // Ej: "20:00"
     val endTimeIso: String? = null,   // Ej: "03:00"
     val storeName: String? = null,
@@ -32,6 +33,7 @@ data class WorkShiftEntity(
 data class ModificationLogEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
+    val ownerLegajo: String = "",
     val timestampMillis: Long,
     val shiftDateIso: String,
     val employeeLegajo: String,
@@ -40,9 +42,12 @@ data class ModificationLogEntity(
     val scheduleVersion: Int? = null
 )
 
-@Entity(tableName = "daily_schedule_meta")
+@Entity(
+    tableName = "daily_schedule_meta",
+    primaryKeys = ["ownerLegajo", "dateIso"]
+)
 data class DailyScheduleMetaEntity(
-    @PrimaryKey
+    val ownerLegajo: String = "",
     val dateIso: String,
     val storeName: String = "",
     val scheduleVersion: Int = 1,

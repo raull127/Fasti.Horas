@@ -9,13 +9,14 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import java.time.DayOfWeek
 
 object BkScheduleParser {
 
     private val spanishLocale = Locale.forLanguageTag("es-AR")
 
     private val dateRegex = Regex(
-        """\b([0-3OIlL]?[0-9OIlLSB])\s*[/\-.]{1,2}\s*([0-1OIlL]?[0-9OIlLSB])\s*[/\-.]{1,2}\s*([0-9OIlLSB]{2,4})\b"""
+        """\b([0-3OIlL]?[0-9OIlLSB|])\s*[/\-.]{1,2}\s*([0-1OIlL]?[0-9OIlLSB])\s*[/\-.]{1,2}\s*([0-9OIlLSB]{2,4})\b"""
     )
     private val versionRegex = Regex("""VERSI[O0]N\s*:?\s*([0-9OIlLSB]{1,3})""", RegexOption.IGNORE_CASE)
     private val assignmentsLabelRegex = Regex("""(?:CANTIDAD\s+ASIGN[A-Z]*|ASIGNACION[A-Z]*)""", RegexOption.IGNORE_CASE)
@@ -746,11 +747,49 @@ object BkScheduleParser {
 
     internal fun extractDateFromText(text: String): LocalDate? {
         val match = dateRegex.find(text) ?: return null
-        val day = fixOcrDigits(match.groupValues[1]).toIntOrNull() ?: return null
+        val rawDayStr = fixOcrDigits(match.groupValues[1])
+        val day = rawDayStr.toIntOrNull() ?: return null
         val month = fixOcrDigits(match.groupValues[2]).toIntOrNull() ?: return null
         val rawYear = fixOcrDigits(match.groupValues[3]).toIntOrNull() ?: return null
         val year = if (rawYear < 100) 2000 + rawYear else rawYear
-        return runCatching { LocalDate.of(year, month, day) }.getOrNull()
+        val initialDate = runCatching { LocalDate.of(year, month, day) }.getOrNull() ?: return null
+
+        // Si el día de la semana impreso (ej. "LUNES") no coincide con un día leído de 1 dígito ("2"),
+        // rescatar el dígito perdido (ej. "21/12/2026" leído como "2//12/2026" o "2/12/2026")
+        val expectedDow = extractExpectedDayOfWeek(text.substring(0, match.range.first))
+        if (expectedDow != null && initialDate.dayOfWeek != expectedDow && rawDayStr.length == 1) {
+            val candidateDays = listOf(
+                day * 10 + 1,
+                10 + day,
+                20 + day,
+                day * 10
+            ).distinct()
+
+            val matchingDates = candidateDays.mapNotNull { candidateDay ->
+                runCatching { LocalDate.of(year, month, candidateDay) }
+                    .getOrNull()
+                    ?.takeIf { it.dayOfWeek == expectedDow }
+            }
+            if (matchingDates.size == 1) {
+                return matchingDates.first()
+            }
+        }
+
+        return initialDate
+    }
+
+    private fun extractExpectedDayOfWeek(prefixText: String): DayOfWeek? {
+        val upper = stripAccents(prefixText).uppercase(spanishLocale)
+        return when {
+            upper.contains("LUNES") -> DayOfWeek.MONDAY
+            upper.contains("MARTES") -> DayOfWeek.TUESDAY
+            upper.contains("MIERCOLES") -> DayOfWeek.WEDNESDAY
+            upper.contains("JUEVES") -> DayOfWeek.THURSDAY
+            upper.contains("VIERNES") -> DayOfWeek.FRIDAY
+            upper.contains("SABADO") -> DayOfWeek.SATURDAY
+            upper.contains("DOMINGO") -> DayOfWeek.SUNDAY
+            else -> null
+        }
     }
 
     internal fun parseTimeToken(rawToken: String, allowFourDigits: Boolean = false): LocalTime? {
@@ -910,8 +949,8 @@ object BkScheduleParser {
         }
 
         val finalStatus = when {
-            detectedStatus != null -> detectedStatus
             foundTimes.size >= 2 -> ShiftStatus.WORKING
+            detectedStatus != null -> detectedStatus
             else -> ShiftStatus.OFF
         }
 

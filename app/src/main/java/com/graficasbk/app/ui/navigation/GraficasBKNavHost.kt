@@ -1,46 +1,31 @@
 package com.graficasbk.app.ui.navigation
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DocumentScanner
-import androidx.compose.material.icons.outlined.EditCalendar
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +35,6 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,8 +53,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -81,18 +68,27 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.graficasbk.app.BuildConfig
 import com.graficasbk.app.ExternalImportRequest
 import com.graficasbk.app.GraficasBKApp
+import com.graficasbk.app.R
 import com.graficasbk.app.data.export.ScheduleFileHelper
 import com.graficasbk.app.data.export.StagedScheduleImport
-import com.graficasbk.app.data.preferences.TutorialTip
+import com.graficasbk.app.data.remote.CloudShiftConflict
+import com.graficasbk.app.data.remote.CloudSyncCheckResult
+import com.graficasbk.app.data.remote.CloudSyncDownloadResult
+import com.graficasbk.app.data.remote.PendingCloudUpdate
 import com.graficasbk.app.data.storage.SchedulePhotoStorage
+import com.graficasbk.app.domain.calculator.RestPeriodChecker
 import com.graficasbk.app.domain.model.EmployeeProfile
+import com.graficasbk.app.notifications.ShiftNotificationHelper
+import com.graficasbk.app.ui.components.AppUpdateAvailableDialog
+import com.graficasbk.app.ui.components.CloudShiftConflictDialog
+import com.graficasbk.app.ui.components.CloudSyncProgressDialog
+import com.graficasbk.app.ui.components.CloudUpdateAvailableDialog
 import com.graficasbk.app.ui.components.GlowIntensity
 import com.graficasbk.app.ui.components.GlowOrigin
 import com.graficasbk.app.ui.components.LocalSharedAtmosphericGlowActive
-import com.graficasbk.app.ui.components.TutorialBulletItem
-import com.graficasbk.app.ui.components.TutorialTipCard
 import com.graficasbk.app.ui.components.animatedAtmosphericGlow
 import com.graficasbk.app.ui.screens.about.AboutScreen
 import com.graficasbk.app.ui.screens.calendar.CalendarScreen
@@ -109,6 +105,8 @@ import com.graficasbk.app.ui.screens.menu.ProfileScreen
 import com.graficasbk.app.ui.screens.menu.TutorialsScreen
 import com.graficasbk.app.ui.screens.shift_entry.ShiftEntryScreen
 import com.graficasbk.app.ui.screens.shift_entry.ShiftEntryViewModel
+import com.graficasbk.app.ui.screens.stats.SalaryCalculatorScreen
+import com.graficasbk.app.ui.screens.stats.SalaryCalculatorViewModel
 import com.graficasbk.app.ui.screens.stats.SavedSchedulesScreen
 import com.graficasbk.app.ui.screens.stats.StatsScreen
 import com.graficasbk.app.ui.screens.stats.StatsViewModel
@@ -129,14 +127,21 @@ private sealed interface AuthSessionState {
 private data class BottomNavTab(
     val label: String,
     val route: AppRoute,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
+    val selectedIcon: ImageVector? = null,
+    val unselectedIcon: ImageVector? = null,
+    val drawableIconRes: Int? = null
+)
+
+private data class CloudSyncOverlayState(
+    val storeName: String,
+    val subtitle: String,
+    val progress: Float?
 )
 
 private val bottomNavTabs = listOf(
     BottomNavTab("Inicio", AppRoute.Home, Icons.Filled.Home, Icons.Outlined.Home),
     BottomNavTab("Mi Calendario", AppRoute.Calendar, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
-    BottomNavTab("Equipo", AppRoute.Team, Icons.Filled.Groups, Icons.Outlined.Groups)
+    BottomNavTab("Planillas", AppRoute.Team, drawableIconRes = R.drawable.ic_tab_planillas)
 )
 
 @Composable
@@ -224,7 +229,26 @@ private fun AuthenticatedAppScaffold(
     val notificationPreferences = app.notificationPreferences
     val themePreferences = app.themePreferences
     val onboardingPreferences = app.onboardingPreferences
+    val salaryPreferences = app.salaryPreferences
+    val dayNotesPreferences = app.dayNotesPreferences
+    val manualShiftPreferences = app.manualShiftPreferences
     val scheduleRecognizer = app.scheduleRecognizer
+    val cloudSyncPreferences = app.cloudSyncPreferences
+    val cloudSyncManager = app.cloudSyncManager
+    val appUpdateManager = app.appUpdateManager
+
+    // Selecciona inmediatamente la configuración de nube de la cuenta activa
+    remember(currentUser.legajo) {
+        cloudSyncPreferences.setActiveAccount(currentUser.legajo)
+        true
+    }
+
+    val cloudSettings by cloudSyncPreferences.settings.collectAsStateWithLifecycle()
+    val cloudConnectionStatus by cloudSyncPreferences.connectionStatus.collectAsStateWithLifecycle()
+    val startupUpdateRelease by appUpdateManager.startupPromptRelease.collectAsStateWithLifecycle()
+    val showCloudSyncButton = BuildConfig.CLOUD_SYNC_ENABLED &&
+            cloudSyncManager.isClientConfigured &&
+            cloudSettings.hasReaderConfig
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -234,25 +258,204 @@ private fun AuthenticatedAppScaffold(
         currentDestination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true
     }
 
-    var fabMenuExpanded by remember { mutableStateOf(false) }
     var isHomeMenuOpen by remember { mutableStateOf(false) }
     var pendingTeamDate by remember { mutableStateOf<LocalDate?>(null) }
     var pendingOpenTeamScan by remember { mutableStateOf(false) }
     var pendingQuickImport by remember { mutableStateOf<StagedScheduleImport?>(null) }
     var isQuickImportBusy by remember { mutableStateOf(false) }
 
-    // Botón "+ Cargar" únicamente en Inicio y cuando el menú lateral está cerrado
+    var isCloudSyncBusy by remember { mutableStateOf(false) }
+    var cloudSyncOverlay by remember { mutableStateOf<CloudSyncOverlayState?>(null) }
+    var pendingCloudUpdate by remember { mutableStateOf<PendingCloudUpdate?>(null) }
+    var pendingShiftConflicts by remember { mutableStateOf<List<CloudShiftConflict>>(emptyList()) }
+    var cloudSyncNeedsConfigMessage by remember { mutableStateOf<String?>(null) }
+
+    // Botón "Cargar" únicamente en Inicio y cuando el menú lateral está cerrado
     val isOnHome = currentDestination?.hierarchy?.any {
         it.hasRoute(AppRoute.Home::class)
     } == true
     val showAddFab = isOnHome && !isHomeMenuOpen
 
-    val dismissedTips by onboardingPreferences.dismissedKeys.collectAsStateWithLifecycle()
-    val showFabMenuTutorial = fabMenuExpanded && onboardingPreferences.isTipVisible(
-        dismissed = dismissedTips,
-        legajo = currentUser.legajo,
-        tip = TutorialTip.HOME_FAB_MENU
-    )
+    suspend fun checkShiftAlertsForCurrentUser() {
+        val myShifts = repository.getAllShiftsForEmployee(currentUser.legajo)
+        val today = LocalDate.now()
+        val appContext = context.applicationContext
+        val upcomingViolations = RestPeriodChecker.findViolations(myShifts)
+            .filter { !it.nextShift.date.isBefore(today) }
+        if (upcomingViolations.isNotEmpty()) {
+            ShiftNotificationHelper.showRestWarningNotification(appContext, upcomingViolations)
+        }
+        val upcomingDurationAlerts = RestPeriodChecker.findUpcomingDurationAlerts(myShifts, today)
+        if (upcomingDurationAlerts.isNotEmpty()) {
+            ShiftNotificationHelper.showDurationWarningNotification(appContext, upcomingDurationAlerts)
+        }
+    }
+
+    suspend fun executePendingDownload(pending: PendingCloudUpdate) {
+        val showProgressCard = !pending.hasOnlyManualConflicts
+        if (showProgressCard) {
+            cloudSyncOverlay = CloudSyncOverlayState(
+                storeName = pending.storeName,
+                subtitle = "Espera un momento.",
+                progress = 0.08f
+            )
+        }
+        try {
+            when (
+                val result = cloudSyncManager.applyPendingCloudUpdate(
+                    pending = pending,
+                    currentUserLegajo = currentUser.legajo,
+                    onProgress = { fraction, status ->
+                        if (showProgressCard) {
+                            cloudSyncOverlay = CloudSyncOverlayState(
+                                storeName = pending.storeName,
+                                subtitle = status,
+                                progress = fraction
+                            )
+                        }
+                    }
+                )
+            ) {
+                is CloudSyncDownloadResult.Error -> {
+                    scaffoldSnackbarHostState.showSnackbar(result.message)
+                }
+
+                is CloudSyncDownloadResult.Success -> {
+                    checkShiftAlertsForCurrentUser()
+                    if (result.conflicts.isNotEmpty()) {
+                        pendingShiftConflicts = result.conflicts
+                    }
+                    if (result.updatedDays > 0 || result.downloadedPhotos > 0 || result.failedPhotos > 0) {
+                        val message = buildString {
+                            append("Actualizado (${result.storeName}): ")
+                            val parts = mutableListOf<String>()
+                            if (result.updatedDays > 0) {
+                                parts.add(
+                                    "${result.updatedDays} " +
+                                            if (result.updatedDays == 1) "planilla" else "planillas"
+                                )
+                            }
+                            if (result.downloadedPhotos > 0) {
+                                parts.add(
+                                    "${result.downloadedPhotos} " +
+                                            if (result.downloadedPhotos == 1) "foto" else "fotos"
+                                )
+                            }
+                            append(parts.joinToString(" y ").ifBlank { "sin cambios" })
+                            if (result.failedPhotos > 0) {
+                                append(" (${result.failedPhotos} foto(s) pendientes)")
+                            }
+                            append(".")
+                        }
+                        scaffoldSnackbarHostState.showSnackbar(message)
+                    }
+                }
+            }
+        } finally {
+            cloudSyncOverlay = null
+        }
+    }
+
+    fun triggerAutoCloudSync() {
+        val currentSettings = cloudSyncPreferences.settings.value
+        val canSync = BuildConfig.CLOUD_SYNC_ENABLED &&
+                cloudSyncManager.isClientConfigured &&
+                currentSettings.hasReaderConfig
+        if (!canSync || isCloudSyncBusy || isQuickImportBusy) return
+
+        coroutineScope.launch {
+            isCloudSyncBusy = true
+            try {
+                when (
+                    val check = cloudSyncManager.checkForCloudUpdates(
+                        isAuto = true,
+                        currentUserLegajo = currentUser.legajo
+                    )
+                ) {
+                    CloudSyncCheckResult.SkippedSilently,
+                    is CloudSyncCheckResult.UpToDate -> Unit
+
+                    is CloudSyncCheckResult.Error -> {
+                        if (check.isRateLimitError) {
+                            scaffoldSnackbarHostState.showSnackbar(check.message)
+                        }
+                    }
+
+                    is CloudSyncCheckResult.UpdatesAvailable -> {
+                        executePendingDownload(check.pending)
+                    }
+                }
+            } finally {
+                isCloudSyncBusy = false
+            }
+        }
+    }
+
+    fun triggerAutoAppUpdateCheck() {
+        val currentSettings = cloudSyncPreferences.settings.value
+        if (!appUpdateManager.isFeatureEnabled || !currentSettings.hasReaderConfig) return
+        coroutineScope.launch {
+            appUpdateManager.checkForUpdates(isAuto = true)
+        }
+    }
+
+    fun triggerManualCloudSync() {
+        if (isCloudSyncBusy || isQuickImportBusy) return
+        coroutineScope.launch {
+            isCloudSyncBusy = true
+            val currentSettings = cloudSyncPreferences.settings.value
+            val storeLabel = currentSettings.verifiedStoreName.ifBlank { currentSettings.storeId }
+            cloudSyncOverlay = CloudSyncOverlayState(
+                storeName = storeLabel,
+                subtitle = "Comprobando novedades...",
+                progress = null
+            )
+            try {
+                when (
+                    val check = cloudSyncManager.checkForCloudUpdates(
+                        isAuto = false,
+                        currentUserLegajo = currentUser.legajo
+                    )
+                ) {
+                    CloudSyncCheckResult.SkippedSilently -> Unit
+
+                    is CloudSyncCheckResult.UpToDate -> {
+                        cloudSyncOverlay = null
+                        scaffoldSnackbarHostState.showSnackbar(
+                            "Ya tenés todas las gráficas al día (${check.storeName})."
+                        )
+                    }
+
+                    is CloudSyncCheckResult.Error -> {
+                        cloudSyncOverlay = null
+                        if (check.needsConfiguration) {
+                            cloudSyncNeedsConfigMessage = check.message
+                        } else {
+                            scaffoldSnackbarHostState.showSnackbar(check.message)
+                        }
+                    }
+
+                    is CloudSyncCheckResult.UpdatesAvailable -> {
+                        cloudSyncOverlay = null
+                        if (check.pending.hasOnlyManualConflicts) {
+                            executePendingDownload(check.pending)
+                        } else {
+                            pendingCloudUpdate = check.pending
+                        }
+                    }
+                }
+            } finally {
+                cloudSyncOverlay = null
+                isCloudSyncBusy = false
+            }
+        }
+    }
+
+    // Actualización automática al iniciar/retomar la app (horarios + chequeo OTA en flavor user)
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        triggerAutoCloudSync()
+        triggerAutoAppUpdateCheck()
+    }
 
     fun readAndStageImport(uri: Uri) {
         if (isQuickImportBusy) return
@@ -280,18 +483,9 @@ private fun AuthenticatedAppScaffold(
         }
     }
 
-    val quickImportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            readAndStageImport(uri)
-        }
-    }
-
     LaunchedEffect(externalImportRequest?.id) {
         val request = externalImportRequest ?: return@LaunchedEffect
         onExternalImportConsumed(request.id)
-        fabMenuExpanded = false
         isHomeMenuOpen = false
         readAndStageImport(request.uri)
     }
@@ -307,7 +501,6 @@ private fun AuthenticatedAppScaffold(
     }
 
     LaunchedEffect(currentDestination) {
-        fabMenuExpanded = false
         isHomeMenuOpen = false
     }
 
@@ -370,10 +563,21 @@ private fun AuthenticatedAppScaffold(
                                         selected = isSelected,
                                         onClick = { navigateToTopLevel(tab.route) },
                                         icon = {
-                                            Icon(
-                                                imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = tab.label
-                                            )
+                                            if (tab.drawableIconRes != null) {
+                                                Icon(
+                                                    painter = painterResource(id = tab.drawableIconRes),
+                                                    contentDescription = tab.label,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            } else {
+                                                val vector = if (isSelected) tab.selectedIcon else tab.unselectedIcon
+                                                if (vector != null) {
+                                                    Icon(
+                                                        imageVector = vector,
+                                                        contentDescription = tab.label
+                                                    )
+                                                }
+                                            }
                                         },
                                         label = {
                                             Text(
@@ -396,93 +600,24 @@ private fun AuthenticatedAppScaffold(
                 },
                 floatingActionButton = {
                     if (showAddFab) {
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ExtendedFloatingActionButton(
+                            onClick = {
+                                pendingOpenTeamScan = true
+                                navigateToTopLevel(AppRoute.Team)
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         ) {
-                            AnimatedVisibility(
-                                visible = fabMenuExpanded,
-                                enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
-                                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    if (showFabMenuTutorial) {
-                                        FabFirstTimeTutorialCard(
-                                            onDismiss = {
-                                                onboardingPreferences.dismissTip(
-                                                    legajo = currentUser.legajo,
-                                                    tip = TutorialTip.HOME_FAB_MENU
-                                                )
-                                            }
-                                        )
-                                    }
-
-                                    FabMenuOption(
-                                        label = "Cargar archivo de horarios",
-                                        icon = Icons.Outlined.UploadFile,
-                                        contentDescription = "Subir archivo .zip o .json de horarios",
-                                        onClick = {
-                                            fabMenuExpanded = false
-                                            quickImportLauncher.launch(arrayOf("*/*"))
-                                        }
-                                    )
-                                    FabMenuOption(
-                                        label = "Escanear planilla de horas",
-                                        icon = Icons.Outlined.DocumentScanner,
-                                        contentDescription = "Escanear planillas del grupo",
-                                        onClick = {
-                                            fabMenuExpanded = false
-                                            pendingOpenTeamScan = true
-                                            navigateToTopLevel(AppRoute.Team)
-                                        }
-                                    )
-                                    FabMenuOption(
-                                        label = "Introducir horas manualmente",
-                                        icon = Icons.Outlined.EditCalendar,
-                                        contentDescription = "Introducir horas individuales a mano",
-                                        onClick = {
-                                            fabMenuExpanded = false
-                                            navController.navigate(AppRoute.ShiftEntry())
-                                        }
-                                    )
-                                }
-                            }
-
-                            if (fabMenuExpanded) {
-                                FloatingActionButton(
-                                    onClick = { fabMenuExpanded = false },
-                                    shape = RoundedCornerShape(16.dp),
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = "Cerrar menú"
-                                    )
-                                }
-                            } else {
-                                ExtendedFloatingActionButton(
-                                    onClick = { fabMenuExpanded = true },
-                                    icon = {
-                                        Icon(
-                                            imageVector = Icons.Filled.Add,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            text = "Cargar",
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
+                            Text(
+                                text = "Cargar",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.DocumentScanner,
+                                contentDescription = "Escanear planillas"
+                            )
                         }
                     }
                 }
@@ -513,6 +648,11 @@ private fun AuthenticatedAppScaffold(
                             HomeScreen(
                                 viewModel = homeViewModel,
                                 onboardingPreferences = onboardingPreferences,
+                                showCloudSyncButton = showCloudSyncButton,
+                                isCloudSyncBusy = isCloudSyncBusy,
+                                cloudStoreName = cloudSettings.verifiedStoreName,
+                                cloudConnectionStatus = cloudConnectionStatus,
+                                onManualCloudSyncClick = { triggerManualCloudSync() },
                                 onNavigateToTeamToday = { date ->
                                     pendingTeamDate = date
                                     navigateToTopLevel(AppRoute.Team)
@@ -526,17 +666,19 @@ private fun AuthenticatedAppScaffold(
                                 onNavigateToProfile = { navController.navigate(AppRoute.Profile) },
                                 onNavigateToAccounts = { navController.navigate(AppRoute.Accounts) },
                                 onNavigateToOptions = { navController.navigate(AppRoute.Options) },
-                                onNavigateToTutorials = { navController.navigate(AppRoute.Tutorials) },
                                 onNavigateToAbout = { navController.navigate(AppRoute.About) },
                                 onMenuOpenChanged = { isOpen ->
                                     isHomeMenuOpen = isOpen
-                                    if (isOpen) fabMenuExpanded = false
                                 }
                             )
                         }
                         composable<AppRoute.Calendar> {
                             val calendarViewModel: CalendarViewModel = viewModel(
-                                factory = CalendarViewModel.factory(repository)
+                                factory = CalendarViewModel.factory(
+                                    repository = repository,
+                                    dayNotesPreferences = dayNotesPreferences,
+                                    salaryPreferences = salaryPreferences
+                                )
                             )
                             CalendarScreen(
                                 viewModel = calendarViewModel,
@@ -553,7 +695,11 @@ private fun AuthenticatedAppScaffold(
                         }
                         composable<AppRoute.Team> {
                             val teamViewModel: TeamViewModel = viewModel(
-                                factory = TeamViewModel.factory(repository, scheduleRecognizer)
+                                factory = TeamViewModel.factory(
+                                    repository = repository,
+                                    recognizer = scheduleRecognizer,
+                                    cloudSyncManager = cloudSyncManager
+                                )
                             )
                             LaunchedEffect(pendingTeamDate) {
                                 pendingTeamDate?.let { targetDate ->
@@ -566,7 +712,8 @@ private fun AuthenticatedAppScaffold(
                                 currentUserLegajo = currentUser.legajo,
                                 onboardingPreferences = onboardingPreferences,
                                 openCaptureDialogOnLaunch = pendingOpenTeamScan,
-                                onCaptureDialogLaunchConsumed = { pendingOpenTeamScan = false }
+                                onCaptureDialogLaunchConsumed = { pendingOpenTeamScan = false },
+                                onNavigateToOptions = { navController.navigate(AppRoute.Options) }
                             )
                         }
                         composable<AppRoute.Profile> {
@@ -586,6 +733,9 @@ private fun AuthenticatedAppScaffold(
                                 repository = repository,
                                 themePreferences = themePreferences,
                                 notificationPreferences = notificationPreferences,
+                                onboardingPreferences = onboardingPreferences,
+                                cloudSyncPreferences = cloudSyncPreferences,
+                                cloudSyncManager = cloudSyncManager,
                                 onNavigateBack = { navController.popBackStack() }
                             )
                         }
@@ -599,13 +749,15 @@ private fun AuthenticatedAppScaffold(
                         composable<AppRoute.About> {
                             AboutScreen(
                                 repository = repository,
+                                appUpdateManager = appUpdateManager,
+                                onNavigateToOptions = { navController.navigate(AppRoute.Options) },
                                 onNavigateBack = { navController.popBackStack() }
                             )
                         }
 
                         composable<AppRoute.Stats> {
                             val statsViewModel: StatsViewModel = viewModel(
-                                factory = StatsViewModel.factory(repository)
+                                factory = StatsViewModel.factory(repository, salaryPreferences)
                             )
                             StatsScreen(
                                 viewModel = statsViewModel,
@@ -617,11 +769,31 @@ private fun AuthenticatedAppScaffold(
                                 onNavigateToSavedSchedules = {
                                     navController.navigate(AppRoute.SavedSchedules)
                                 },
+                                onNavigateToSalaryCalculator = { yearMonthIso ->
+                                    navController.navigate(
+                                        AppRoute.SalaryCalculator(initialYearMonthIso = yearMonthIso)
+                                    )
+                                },
                                 onNavigateBack = {
                                     navController.popBackStack()
                                 }
                             )
                         }
+                        composable<AppRoute.SalaryCalculator> { entry ->
+                            val route = entry.toRoute<AppRoute.SalaryCalculator>()
+                            val salaryViewModel: SalaryCalculatorViewModel = viewModel(
+                                factory = SalaryCalculatorViewModel.factory(
+                                    repository = repository,
+                                    salaryPreferences = salaryPreferences,
+                                    initialYearMonthIso = route.initialYearMonthIso
+                                )
+                            )
+                            SalaryCalculatorScreen(
+                                viewModel = salaryViewModel,
+                                onNavigateBack = { navController.popBackStack() }
+                            )
+                        }
+
                         composable<AppRoute.SavedSchedules> {
                             SavedSchedulesScreen(
                                 repository = repository,
@@ -642,7 +814,8 @@ private fun AuthenticatedAppScaffold(
                             val shiftEntryViewModel: ShiftEntryViewModel = viewModel(
                                 factory = ShiftEntryViewModel.factory(
                                     repository = repository,
-                                    initialDateIso = route.initialDateIso
+                                    initialDateIso = route.initialDateIso,
+                                    manualShiftStore = manualShiftPreferences
                                 )
                             )
                             ShiftEntryScreen(
@@ -651,26 +824,118 @@ private fun AuthenticatedAppScaffold(
                             )
                         }
                     }
-
-                    if (showAddFab && fabMenuExpanded) {
-                        val scrimAlpha = if (FastiTheme.colors.isDark) 0.72f else 0.45f
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = scrimAlpha))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { fabMenuExpanded = false }
-                                )
-                        )
-                    }
                 }
             }
         }
     }
 
-    // Progreso al leer o guardar un archivo (desde "+ Cargar" o desde WhatsApp/Archivos)
+    // Cartel elegante "Actualizando horarios" durante comprobación / descarga
+    cloudSyncOverlay?.let { overlay ->
+        CloudSyncProgressDialog(
+            storeName = overlay.storeName,
+            subtitle = overlay.subtitle,
+            progress = overlay.progress
+        )
+    }
+
+    // Confirmación manual antes de bajar horarios y fotos desde Cloudflare
+    pendingCloudUpdate?.let { pending ->
+        CloudUpdateAvailableDialog(
+            pending = pending,
+            onConfirmDownload = {
+                val target = pending
+                pendingCloudUpdate = null
+                coroutineScope.launch {
+                    isCloudSyncBusy = true
+                    try {
+                        executePendingDownload(target)
+                    } finally {
+                        isCloudSyncBusy = false
+                    }
+                }
+            },
+            onDismiss = { pendingCloudUpdate = null }
+        )
+    }
+
+    // Popup de discrepancia (solo para el legajo del usuario actual, hoy o días futuros)
+    pendingShiftConflicts.firstOrNull()?.let { currentConflict ->
+        CloudShiftConflictDialog(
+            conflict = currentConflict,
+            totalPendingConflicts = pendingShiftConflicts.size,
+            onKeepManual = {
+                val target = currentConflict
+                pendingShiftConflicts = pendingShiftConflicts.drop(1)
+                coroutineScope.launch {
+                    cloudSyncManager.resolveShiftConflict(target, useCloudShift = false)
+                }
+            },
+            onUseCloud = {
+                val target = currentConflict
+                pendingShiftConflicts = pendingShiftConflicts.drop(1)
+                coroutineScope.launch {
+                    cloudSyncManager.resolveShiftConflict(target, useCloudShift = true)
+                    checkShiftAlertsForCurrentUser()
+                }
+            },
+            onDecideLater = {
+                pendingShiftConflicts = pendingShiftConflicts.drop(1)
+            }
+        )
+    }
+
+    // Popup automático de nueva versión de la app (solo flavor user, sin pisar otros diálogos)
+    val canShowAppUpdatePrompt = cloudSyncOverlay == null &&
+            pendingCloudUpdate == null &&
+            pendingShiftConflicts.isEmpty() &&
+            pendingQuickImport == null &&
+            !isQuickImportBusy
+
+    if (canShowAppUpdatePrompt) {
+        startupUpdateRelease?.let { release ->
+            AppUpdateAvailableDialog(
+                release = release,
+                onGoToUpdate = {
+                    appUpdateManager.consumeStartupPrompt()
+                    navController.navigate(AppRoute.About) {
+                        launchSingleTop = true
+                    }
+                },
+                onDismiss = {
+                    appUpdateManager.dismissStartupPrompt(release.versionCode)
+                }
+            )
+        }
+    }
+
+    // Aviso si falta configurar código de tienda o contraseña en Ajustes
+    cloudSyncNeedsConfigMessage?.let { configMessage ->
+        AlertDialog(
+            onDismissRequest = { cloudSyncNeedsConfigMessage = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Configurar tienda", style = MaterialTheme.typography.titleLarge) },
+            text = { Text(configMessage) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        cloudSyncNeedsConfigMessage = null
+                        navController.navigate(AppRoute.Options)
+                    }
+                ) {
+                    Text("Ir a Ajustes", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { cloudSyncNeedsConfigMessage = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    // Progreso al leer o guardar un archivo externo (WhatsApp/Archivos)
     if (isQuickImportBusy) {
         AlertDialog(
             onDismissRequest = {},
@@ -690,7 +955,7 @@ private fun AuthenticatedAppScaffold(
         )
     }
 
-    // Diálogo de confirmación de carga rápida (desde Inicio o desde un archivo externo)
+    // Diálogo de confirmación de carga rápida desde un archivo externo
     pendingQuickImport?.let { data ->
         AlertDialog(
             onDismissRequest = { dismissQuickImport() },
@@ -746,83 +1011,5 @@ private fun AuthenticatedAppScaffold(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun FabFirstTimeTutorialCard(
-    onDismiss: () -> Unit
-) {
-    TutorialTipCard(
-        modifier = Modifier.widthIn(max = 310.dp),
-        icon = Icons.AutoMirrored.Outlined.HelpOutline,
-        title = "Elegí cómo cargar",
-        showCloseIcon = false,
-        bulletsAsCards = true,
-        bullets = listOf(
-            TutorialBulletItem(
-                icon = Icons.Outlined.UploadFile,
-                label = "Subir archivo",
-                description = "si un compañero te compartió el archivo de horas."
-            ),
-            TutorialBulletItem(
-                icon = Icons.Outlined.DocumentScanner,
-                label = "Escanear planilla",
-                description = "sacale foto o buscá en galería la hoja impresa de horas."
-            ),
-            TutorialBulletItem(
-                icon = Icons.Outlined.EditCalendar,
-                label = "A mano",
-                description = "cargá o editá tus días uno por uno."
-            )
-        ),
-        onDismissClick = onDismiss
-    )
-}
-
-@Composable
-private fun FabMenuOption(
-    label: String,
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
-            shadowElevation = 4.dp
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-            )
-        }
-
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
-            shadowElevation = 4.dp,
-            modifier = Modifier.size(48.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
     }
 }

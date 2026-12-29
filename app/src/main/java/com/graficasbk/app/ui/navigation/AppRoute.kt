@@ -39,5 +39,8 @@ sealed interface AppRoute {
     @Serializable
     data object SavedSchedules : AppRoute
 
+    @Serializable
+    data class SalaryCalculator(val initialYearMonthIso: String? = null) : AppRoute
+
 
 }

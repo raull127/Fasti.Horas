@@ -32,7 +32,8 @@ data class ExportedShift(
     val durationMinutes: Long = 0L,
     val durationFormatted: String = "0h",
     val scheduleVersion: Int = 1,
-    val displayOrder: Int? = null
+    val displayOrder: Int? = null,
+    val storeName: String? = null
 )
 
 @Serializable

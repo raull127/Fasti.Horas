@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,27 +42,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwitchAccount
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -106,6 +105,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -116,9 +116,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.graficasbk.app.BuildConfig
 import com.graficasbk.app.GraficasBKApp
+import com.graficasbk.app.R
 import com.graficasbk.app.data.preferences.OnboardingPreferences
 import com.graficasbk.app.data.preferences.TutorialTip
+import com.graficasbk.app.data.remote.CloudConnectionStatus
 import com.graficasbk.app.domain.calculator.RestPeriodViolation
 import com.graficasbk.app.domain.calculator.ShiftDurationAlert
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
@@ -153,13 +156,17 @@ private fun extractGreeting(fullName: String, locale: Locale): String {
 fun HomeScreen(
     viewModel: HomeViewModel,
     onboardingPreferences: OnboardingPreferences,
+    showCloudSyncButton: Boolean = false,
+    isCloudSyncBusy: Boolean = false,
+    cloudStoreName: String = "",
+    cloudConnectionStatus: CloudConnectionStatus = CloudConnectionStatus.UNKNOWN,
+    onManualCloudSyncClick: () -> Unit = {},
     onNavigateToTeamToday: (LocalDate) -> Unit,
     onNavigateToEditShift: (String) -> Unit,
     onNavigateToStats: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onNavigateToAccounts: () -> Unit,
     onNavigateToOptions: () -> Unit,
-    onNavigateToTutorials: () -> Unit,
     onNavigateToAbout: () -> Unit,
     onMenuOpenChanged: (Boolean) -> Unit = {}
 ) {
@@ -175,7 +182,7 @@ fun HomeScreen(
     val menuTopPadding = if (headerHeightPx > 0) {
         with(density) { headerHeightPx.toDp() } + 18.dp
     } else {
-        82.dp
+        66.dp
     }
 
     LaunchedEffect(isMenuDrawerOpen) {
@@ -224,6 +231,11 @@ fun HomeScreen(
                 profile = profile,
                 uiState = uiState,
                 isMenuOpen = isMenuDrawerOpen,
+                showCloudSyncButton = showCloudSyncButton,
+                isCloudSyncBusy = isCloudSyncBusy,
+                cloudStoreName = cloudStoreName,
+                cloudConnectionStatus = cloudConnectionStatus,
+                onManualCloudSyncClick = onManualCloudSyncClick,
                 activeTutorialTip = activeHomeTip,
                 onHeaderHeightChanged = { headerHeightPx = it },
                 onDismissTutorialTip = { tip ->
@@ -263,7 +275,7 @@ fun HomeScreen(
                 )
             }
 
-            // Tarjeta deslizante de derecha a izquierda (alineada al renglón inferior del encabezado)
+            // Tarjeta deslizante de derecha a izquierda (justo debajo de los íconos superiores)
             AnimatedVisibility(
                 visible = isMenuDrawerOpen,
                 modifier = Modifier
@@ -293,10 +305,6 @@ fun HomeScreen(
                     onOptionsClick = {
                         isMenuDrawerOpen = false
                         onNavigateToOptions()
-                    },
-                    onTutorialsClick = {
-                        isMenuDrawerOpen = false
-                        onNavigateToTutorials()
                     },
                     onAboutClick = {
                         isMenuDrawerOpen = false
@@ -339,7 +347,6 @@ private fun HomeSideMenuSheet(
     onProfileClick: () -> Unit,
     onAccountsClick: () -> Unit,
     onOptionsClick: () -> Unit,
-    onTutorialsClick: () -> Unit,
     onAboutClick: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
@@ -354,7 +361,18 @@ private fun HomeSideMenuSheet(
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "1.4" }
+        }.getOrNull().orEmpty().ifBlank { BuildConfig.VERSION_NAME }
+    }
+
+    val footerVersionText = remember(appVersion) {
+        val isUserRelease = BuildConfig.FLAVOR == "user" && !BuildConfig.DEBUG
+        if (isUserRelease) {
+            "Fasti Horas · v$appVersion"
+        } else {
+            val buildTypeTitle = BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }
+            val variantLabel = "${BuildConfig.FLAVOR}$buildTypeTitle"
+            "Fasti Horas · $variantLabel · v$appVersion"
+        }
     }
 
     // Estado del gesto swipe hacia la derecha para cerrar la tarjeta Menú
@@ -498,13 +516,8 @@ private fun HomeSideMenuSheet(
                     )
                     SideMenuItem(
                         icon = Icons.Outlined.Settings,
-                        label = "Opciones",
+                        label = "Ajustes",
                         onClick = onOptionsClick
-                    )
-                    SideMenuItem(
-                        icon = Icons.Outlined.MenuBook,
-                        label = "Tutoriales",
-                        onClick = onTutorialsClick
                     )
                     SideMenuItem(
                         icon = Icons.Outlined.Info,
@@ -528,7 +541,7 @@ private fun HomeSideMenuSheet(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Fasti Horas · v$appVersion",
+                    text = footerVersionText,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.End,
@@ -650,106 +663,98 @@ private fun NotificationsBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                width = 38.dp,
+                height = 4.dp,
+                color = FastiTheme.colors.outlineVariant
+            )
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Cabecera: ícono + título + engranaje (Opciones) + cerrar
+            // Cabecera limpia: título + engranaje (Ajustes) + botón cerrar circular
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = "Notificaciones",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                    IconButton(
+                        onClick = onOpenOptionsClick,
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.NotificationsActive,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = "Notificaciones",
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onOpenOptionsClick) {
-                        Icon(
                             imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Configurar recordatorios en Opciones",
+                            contentDescription = "Configurar recordatorios en Ajustes",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Cerrar"
-                        )
+                    Surface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = FastiTheme.colors.surfaceContainerHigh,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Cerrar",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
 
             if (!hasNotifications) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = FastiTheme.colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 24.dp, bottom = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 26.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(FastiTheme.colors.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(FastiTheme.colors.surfaceContainerHigh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsNone,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        Text(
-                            text = "No tenés notificaciones por el momento",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "Acá vas a ver avisos internos de la App",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                        Icon(
+                            imageVector = Icons.Outlined.NotificationsOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
+                    Text(
+                        text = "Sin notificaciones",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -764,16 +769,6 @@ private fun NotificationsBottomSheet(
                         )
                     }
                 }
-            }
-
-            Button(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                Text("Listo", fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -823,6 +818,11 @@ private fun HomeDashboardContent(
     profile: EmployeeProfile,
     uiState: HomeUiState,
     isMenuOpen: Boolean,
+    showCloudSyncButton: Boolean,
+    isCloudSyncBusy: Boolean,
+    cloudStoreName: String,
+    cloudConnectionStatus: CloudConnectionStatus,
+    onManualCloudSyncClick: () -> Unit,
     activeTutorialTip: TutorialTip?,
     onHeaderHeightChanged: (Int) -> Unit,
     onDismissTutorialTip: (TutorialTip) -> Unit,
@@ -859,6 +859,7 @@ private fun HomeDashboardContent(
 
     val isDark = FastiTheme.colors.isDark
     val cardSurfaceColor = MaterialTheme.colorScheme.surface
+    val connectedGreen = if (isDark) Color(0xFF10B981) else Color(0xFF0D9468)
 
     // Tokens tonales adaptados a Modo Oscuro y Modo Claro (Soft Warm Stone)
     val tonalButtonContainer = if (isDark) {
@@ -880,6 +881,9 @@ private fun HomeDashboardContent(
         FastiTheme.colors.surfaceContainerLow
     }
 
+    val displayStoreName = profile.storeName.trim().ifBlank { cloudStoreName.trim() }
+    val showConnectionPlug = showCloudSyncButton && cloudConnectionStatus != CloudConnectionStatus.UNKNOWN
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -887,11 +891,9 @@ private fun HomeDashboardContent(
             .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Encabezado con saludo "Hola, Juan", Legajo, Lugar de trabajo opcional, Campanita y Menú Fries
+        // Encabezado con saludo "Hola, Juan", Legajo, Lugar de trabajo + 2 enchufes, Actualizar, Campanita y Menú Fries
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged { onHeaderHeightChanged(it.height) },
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
@@ -910,30 +912,75 @@ private fun HomeDashboardContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (profile.storeName.isNotBlank()) {
+                if (displayStoreName.isNotBlank() || showConnectionPlug) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.padding(top = 2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Apartment,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = profile.storeName,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (displayStoreName.isNotBlank()) {
+                            Icon(
+                                imageVector = Icons.Outlined.Apartment,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = displayStoreName,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+                        if (showConnectionPlug) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            when (cloudConnectionStatus) {
+                                CloudConnectionStatus.CONNECTED -> {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_plug_connected),
+                                        contentDescription = "Conectado",
+                                        tint = connectedGreen,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                CloudConnectionStatus.DISCONNECTED -> {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_plug_disconnected),
+                                        contentDescription = "Sin conexión",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                CloudConnectionStatus.UNKNOWN -> Unit
+                            }
+                        }
                     }
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.onSizeChanged { onHeaderHeightChanged(it.height) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showCloudSyncButton) {
+                    IconButton(
+                        onClick = onManualCloudSyncClick,
+                        enabled = !isCloudSyncBusy
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Sync,
+                            contentDescription = "Actualizar gráficas",
+                            tint = if (isCloudSyncBusy) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+
                 IconButton(onClick = onNotificationsClick) {
                     BadgedBox(
                         badge = {
@@ -966,9 +1013,9 @@ private fun HomeDashboardContent(
         when (activeTutorialTip) {
             TutorialTip.HOME_FAB_HINT -> {
                 TutorialTipCard(
-                    icon = Icons.Filled.Add,
+                    icon = Icons.Outlined.DocumentScanner,
                     stepLabel = "PASO 1 DE 2",
-                    title = "Empezá cargando tus horarios",
+                    title = "Escaneá tus planillas",
                     annotatedMessage = buildAnnotatedString {
                         append("Tocá el botón ")
                         withStyle(
@@ -977,9 +1024,9 @@ private fun HomeDashboardContent(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         ) {
-                            append("+ Cargar")
+                            append("Cargar")
                         }
-                        append(" abajo a la derecha para elegir cómo sumar tus horarios o los del equipo.")
+                        append(" abajo a la derecha para escanear planillas en papel con la cámara o desde tu galería.")
                     },
                     skipLabel = "Omitir guía",
                     onSkipClick = onSkipHomeTutorial,
@@ -991,8 +1038,13 @@ private fun HomeDashboardContent(
                 TutorialTipCard(
                     icon = Icons.Outlined.Notifications,
                     stepLabel = "PASO 2 DE 2",
-                    title = "Alertas y recordatorios",
+                    title = "Sincronización, alertas y menú",
                     bullets = listOf(
+                        TutorialBulletItem(
+                            icon = Icons.Outlined.Sync,
+                            label = "Actualizar",
+                            description = "aparece junto a la campanita cuando cargás el código de tu tienda en Ajustes."
+                        ),
                         TutorialBulletItem(
                             icon = Icons.Outlined.NotificationsActive,
                             label = "Campanita",
@@ -1001,7 +1053,7 @@ private fun HomeDashboardContent(
                         TutorialBulletItem(
                             icon = Icons.Outlined.Menu,
                             label = "Menú",
-                            description = "hacé ajustes a la App o tu usuario."
+                            description = "hacé ajustes a la App, sincronización o tu usuario."
                         )
                     ),
                     onDismissClick = { onDismissTutorialTip(TutorialTip.HOME_NOTIFICATIONS) }
@@ -1044,7 +1096,6 @@ private fun HomeDashboardContent(
                 modifier = Modifier.padding(vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Fila 1: Título + Rango de fechas (izquierda) | Horas totales de la semana (derecha)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1091,7 +1142,6 @@ private fun HomeDashboardContent(
                     }
                 }
 
-                // Fila 2: Asignaciones/francos (izquierda) | Cápsula tonal "Semana Actual" (derecha, altura fija 36dp)
                 val assignmentWord = if (uiState.weeklySummary.workedDays == 1) {
                     "asignación"
                 } else {
@@ -1161,7 +1211,6 @@ private fun HomeDashboardContent(
                     }
                 }
 
-                // Fila 3: Tira semanal (Lun - Dom) con animación horizontal, peeks cortados, fade y flechas < >
                 AnimatedContent(
                     targetState = uiState,
                     contentKey = { it.weekOffset },
@@ -1266,7 +1315,6 @@ private fun HomeDashboardContent(
                                 }
                             }
 
-                            // Flechas nítidas sobre los extremos desvanecidos
                             if (showPrevPeek) {
                                 Box(
                                     modifier = Modifier

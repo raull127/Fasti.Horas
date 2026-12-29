@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,14 +35,17 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,6 +58,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -71,7 +75,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -80,6 +87,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +99,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.graficasbk.app.BuildConfig
+import com.graficasbk.app.R
 import com.graficasbk.app.data.preferences.OnboardingPreferences
 import com.graficasbk.app.data.preferences.TutorialTip
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
@@ -98,6 +108,7 @@ import com.graficasbk.app.domain.model.TeamShiftEntry
 import com.graficasbk.app.ui.components.AtmosphericGlowBox
 import com.graficasbk.app.ui.components.GlowIntensity
 import com.graficasbk.app.ui.components.GlowOrigin
+import com.graficasbk.app.ui.components.TutorialBulletItem
 import com.graficasbk.app.ui.components.TutorialTipCard
 import com.graficasbk.app.ui.theme.FastiMonoStyles
 import com.graficasbk.app.ui.theme.FastiTheme
@@ -109,10 +120,9 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import com.graficasbk.app.ui.components.TutorialBulletItem
 
 private const val MAX_BATCH_SCAN_PAGES = 7
-private val COL_HS_WIDTH = 52.dp
+private val COL_HS_WIDTH = 56.dp
 private val COL_SCHEDULE_WIDTH = 114.dp
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -128,7 +138,8 @@ fun TeamScreen(
     currentUserLegajo: String,
     onboardingPreferences: OnboardingPreferences,
     openCaptureDialogOnLaunch: Boolean = false,
-    onCaptureDialogLaunchConsumed: () -> Unit = {}
+    onCaptureDialogLaunchConsumed: () -> Unit = {},
+    onNavigateToOptions: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val dismissedTips by onboardingPreferences.dismissedKeys.collectAsStateWithLifecycle()
@@ -137,6 +148,7 @@ fun TeamScreen(
 
     val spanishLocale = remember { Locale.forLanguageTag("es-AR") }
     val fullDateFormatter = remember { DateTimeFormatter.ofPattern("EEEE d 'de' MMM, yyyy", spanishLocale) }
+    val shortDateLabelFormatter = remember { DateTimeFormatter.ofPattern("EEEE d 'de' MMM", spanishLocale) }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val today = remember { LocalDate.now() }
 
@@ -145,6 +157,8 @@ fun TeamScreen(
     var showOriginalImageDialog by remember { mutableStateOf(false) }
     var showDeleteImageConfirm by remember { mutableStateOf(false) }
     var showDeleteScheduleConfirm by remember { mutableStateOf(false) }
+    var showRescanConfirm by remember { mutableStateOf(false) }
+    var showCloudUploadDialog by remember { mutableStateOf(false) }
 
     val showTeamTutorial = onboardingPreferences.isTipVisible(
         dismissed = dismissedTips,
@@ -229,7 +243,7 @@ fun TeamScreen(
                 .padding(top = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1) Encabezado Equipo + Cápsula Hoy + Lápiz (editar planilla) + Papelera roja
+            // 1) Encabezado Planillas + Cápsula Hoy + Recargar + Lápiz + Papelera roja
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -238,7 +252,7 @@ fun TeamScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Equipo",
+                    text = "Planillas",
                     style = MaterialTheme.typography.headlineLarge
                 )
                 Row(
@@ -275,6 +289,19 @@ fun TeamScreen(
                             }
                         }
                     }
+                    if (uiState.availableImageFile != null) {
+                        IconButton(
+                            onClick = { showRescanConfirm = true },
+                            enabled = !uiState.isProcessingPhoto && !uiState.isUploadingToCloud
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Volver a escanear planilla",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
                     if (uiState.entries.isNotEmpty()) {
                         IconButton(onClick = { viewModel.openManualEditForSelectedDate() }) {
                             Icon(
@@ -363,24 +390,28 @@ fun TeamScreen(
                 }
             }
 
-            // 3) Chips de acción: Escanear + Planilla Original Foto
+            // 3) Chips de acción: Escanear + Planilla Original Foto (+ Subir solo en flavor admin)
             val hasPhoto = uiState.availableImageFile != null
+            val showUploadChip = BuildConfig.CLOUD_UPLOAD_ENABLED
+            val chipHorizontalPadding = if (showUploadChip) 12.dp else 16.dp
+            val chipSpacing = if (showUploadChip) 8.dp else 10.dp
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(chipSpacing, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     onClick = { showCaptureSourceDialog = true },
-                    enabled = !uiState.isProcessingPhoto,
+                    enabled = !uiState.isProcessingPhoto && !uiState.isUploadingToCloud,
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(horizontal = chipHorizontalPadding, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         if (uiState.isProcessingPhoto) {
                             CircularProgressIndicator(
@@ -407,6 +438,7 @@ fun TeamScreen(
                 }
 
                 Surface(
+                    modifier = if (showUploadChip) Modifier.weight(1f, fill = false) else Modifier,
                     onClick = {
                         if (hasPhoto) {
                             showOriginalImageDialog = true
@@ -422,9 +454,9 @@ fun TeamScreen(
                     )
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(horizontal = chipHorizontalPadding, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Image,
@@ -450,9 +482,50 @@ fun TeamScreen(
                         )
                     }
                 }
+
+                if (showUploadChip) {
+                    Surface(
+                        onClick = {
+                            viewModel.refreshRecentUploadCount()
+                            showCloudUploadDialog = true
+                        },
+                        enabled = !uiState.isProcessingPhoto && !uiState.isUploadingToCloud,
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = chipHorizontalPadding, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (uiState.isUploadingToCloud) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(15.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Upload,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Text(
+                                text = "Subir",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
 
-            // Tutorial de botones de Equipo (solo se cierra tocando "Entendido")
+            // Tutorial de botones de Planillas (solo se cierra tocando "Entendido")
             if (showTeamTutorial) {
                 TutorialTipCard(
                     icon = Icons.Outlined.CameraAlt,
@@ -521,7 +594,7 @@ fun TeamScreen(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "Tocá 'Escanear' arriba, el lápiz para cargar a mano o importá un archivo desde Inicio / Datos.",
+                                text = "Tocá 'Escanear' arriba, el lápiz para cargar a mano o actualizá desde Inicio.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -580,11 +653,122 @@ fun TeamScreen(
         )
     }
 
+    // Progreso mientras sube planillas a Cloudflare (solo flavor admin)
+    uiState.cloudUploadProgressText?.let { uploadProgress ->
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Publicando en la nube", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                    Text(uploadProgress, style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
+    // Popup de opciones de publicación en la nube (solo flavor admin)
+    if (showCloudUploadDialog && BuildConfig.CLOUD_UPLOAD_ENABLED) {
+        val dateLabel = uiState.selectedDate
+            .format(shortDateLabelFormatter)
+            .replaceFirstChar { it.titlecase(spanishLocale) }
+        val hasSelectedDayShifts = uiState.entries.isNotEmpty()
+        val selectedDaySubtitle = if (hasSelectedDayShifts) {
+            val photoNote = if (uiState.availableImageFile != null) "con foto original" else "sin foto"
+            "$dateLabel · ${uiState.entries.size} empleados · $photoNote"
+        } else {
+            "No hay horarios cargados para $dateLabel"
+        }
+        val recentSubtitle = buildString {
+            append("Últimos 30 días y fechas futuras")
+            uiState.recentUploadDatesCount?.let { count ->
+                append(" · $count ")
+                append(if (count == 1) "planilla" else "planillas")
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { showCloudUploadDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Publicar en la nube", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CaptureOptionCard(
+                        icon = Icons.Outlined.Upload,
+                        title = "Subir solo este día",
+                        subtitle = selectedDaySubtitle,
+                        enabled = hasSelectedDayShifts,
+                        onClick = {
+                            showCloudUploadDialog = false
+                            viewModel.uploadSelectedDayToCloud()
+                        }
+                    )
+                    CaptureOptionCard(
+                        icon = Icons.Outlined.CloudUpload,
+                        title = "Subir todas las recientes",
+                        subtitle = recentSubtitle,
+                        enabled = (uiState.recentUploadDatesCount ?: 1) > 0,
+                        onClick = {
+                            showCloudUploadDialog = false
+                            viewModel.uploadRecentDaysToCloud()
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCloudUploadDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    // Aviso si falta configurar la clave de editor en Ajustes
+    if (uiState.cloudUploadNeedsEditorConfig) {
+        AlertDialog(
+            onDismissRequest = { viewModel.consumeCloudUploadNeedsEditorConfig() },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Configurar Modo Editor", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Text(
+                    "Para publicar planillas en la nube necesitás ingresar el código de tienda y la contraseña de editor en Ajustes."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.consumeCloudUploadNeedsEditorConfig()
+                        onNavigateToOptions()
+                    }
+                ) {
+                    Text("Ir a Ajustes", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.consumeCloudUploadNeedsEditorConfig() }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     // Pantalla completa de Revisión / Edición editable (1 o varias planillas)
     uiState.reviewSession?.let { session ->
         ScanReviewOverlay(
             session = session,
             currentUserLegajo = currentUserLegajo,
+            recentEmployees = uiState.recentEmployees,
             onSelectPage = { viewModel.selectReviewPage(it) },
             onRemovePage = { viewModel.removeReviewPage(it) },
             onUpdatePageDate = { idx, date -> viewModel.updateReviewPageDate(idx, date) },
@@ -596,7 +780,7 @@ fun TeamScreen(
         )
     }
 
-    // Diálogo para elegir Escáner o Galería
+    // Diálogo renovado "Escanear planilla(s)"
     if (showCaptureSourceDialog) {
         CaptureSourceDialog(
             onScanWithCamera = {
@@ -659,6 +843,7 @@ fun TeamScreen(
     if (showOriginalImageDialog && imageFile != null) {
         OriginalScheduleImageDialog(
             imageFile = imageFile,
+            onRequestRescan = { showRescanConfirm = true },
             onRequestDelete = { showDeleteImageConfirm = true },
             onDismiss = { showOriginalImageDialog = false }
         )
@@ -722,6 +907,33 @@ fun TeamScreen(
             }
         )
     }
+
+    if (showRescanConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRescanConfirm = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Recargar planilla", style = MaterialTheme.typography.titleLarge) },
+            text = { Text("¿Deseas volver a escanear la Planilla Original?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRescanConfirm = false
+                        showOriginalImageDialog = false
+                        viewModel.rescanSavedPhotoForSelectedDate()
+                    }
+                ) {
+                    Text("Escanear", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRescanConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -741,7 +953,7 @@ private fun TeamScheduleTableCard(
         border = BorderStroke(1.dp, dividerColor)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Cabecera de tabla: EMPLEADO | HS | HORARIO
+            // Cabecera de tabla: EMPLEADO | HS [pala] | HORARIO
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -760,17 +972,29 @@ private fun TeamScheduleTableCard(
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
                 TableVerticalDivider(dividerColor)
-                Text(
-                    text = "HS",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.6.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                Row(
                     modifier = Modifier
                         .width(COL_HS_WIDTH)
-                        .padding(vertical = 10.dp)
-                )
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "HS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_shovel_solid),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
                 TableVerticalDivider(dividerColor)
                 Text(
                     text = "HORARIO",
@@ -830,7 +1054,7 @@ private fun TeamScheduleTableCard(
                 }
             }
 
-            // Separador CUBRE OTRO LUGAR DE TRABAJO + empleados asignados a cubrir en otro sitio como apoyo
+            // Separador CUBRE EN OTRO LUGAR + empleados asignados a cubrir en otro sitio
             if (coverStoreEntries.isNotEmpty()) {
                 Box(
                     modifier = Modifier
@@ -1132,34 +1356,224 @@ private fun CaptureSourceDialog(
     onPickFromGallery: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    val isDark = FastiTheme.colors.isDark
+    val primaryColor = MaterialTheme.colorScheme.primary
+
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(20.dp),
-        title = { Text("Escanear planilla(s)", style = MaterialTheme.typography.titleLarge) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CaptureOptionCard(
-                    icon = Icons.Outlined.DocumentScanner,
-                    title = "Escanear con cámara",
-                    subtitle = "1 o hasta $MAX_BATCH_SCAN_PAGES hojas (recorte y contraste automáticos)",
-                    onClick = onScanWithCamera
-                )
-                CaptureOptionCard(
-                    icon = Icons.Outlined.PhotoLibrary,
-                    title = "Elegir de galería",
-                    subtitle = "Seleccioná 1 o hasta $MAX_BATCH_SCAN_PAGES fotos de planillas a la vez",
-                    onClick = onPickFromGallery
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = if (isDark) 0.72f else 0.48f))
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 360.dp)
+                    .clickable(enabled = false, onClick = {}),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                tonalElevation = 0.dp,
+                shadowElevation = 16.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            val glowRadius = size.width * 0.58f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primaryColor.copy(alpha = if (isDark) 0.14f else 0.08f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.48f, size.height * 0.22f),
+                                    radius = glowRadius
+                                ),
+                                radius = glowRadius,
+                                center = Offset(size.width * 0.48f, size.height * 0.22f)
+                            )
+                        }
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Cabecera: título + subtítulo + botón cerrar X
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Escanear planilla(s)",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Elegí cómo cargar tus hojas (1 a $MAX_BATCH_SCAN_PAGES)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Cerrar",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    // Opción 1 (destacada): Escanear con cámara
+                    Surface(
+                        onClick = onScanWithCamera,
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(
+                            alpha = if (isDark) 0.34f else 0.55f
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            primaryColor.copy(alpha = if (isDark) 0.58f else 0.48f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(primaryColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DocumentScanner,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Escanear con cámara",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "1 a $MAX_BATCH_SCAN_PAGES hojas · recorte y contraste automáticos",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = primaryColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    // Opción 2 (neutra): Elegir de galería
+                    Surface(
+                        onClick = onPickFromGallery,
+                        shape = RoundedCornerShape(16.dp),
+                        color = FastiTheme.colors.surfaceContainerLow,
+                        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(
+                                            alpha = if (isDark) 0.72f else 0.85f
+                                        )
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = primaryColor.copy(alpha = 0.35f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Elegir de galería",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Seleccioná 1 a $MAX_BATCH_SCAN_PAGES fotos de planillas a la vez",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Text(
+                            text = "Cancelar",
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -1167,12 +1581,14 @@ private fun CaptureOptionCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val contentAlpha = if (enabled) 1f else 0.48f
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = FastiTheme.colors.surfaceContainerLow,
         border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
@@ -1185,18 +1601,19 @@ private fun CaptureOptionCard(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = contentAlpha)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha)
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha)
                 )
             }
         }
@@ -1206,6 +1623,7 @@ private fun CaptureOptionCard(
 @Composable
 private fun OriginalScheduleImageDialog(
     imageFile: File,
+    onRequestRescan: () -> Unit,
     onRequestDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1276,14 +1694,26 @@ private fun OriginalScheduleImageDialog(
                 Text(
                     text = "Planilla original (pellizcá para zoom)",
                     style = MaterialTheme.typography.titleSmall,
-                    color = Color.White
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onRequestDelete) {
-                    Icon(
-                        imageVector = Icons.Outlined.Delete,
-                        contentDescription = "Eliminar foto",
-                        tint = Color.White
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onRequestRescan) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Volver a escanear planilla",
+                            tint = Color.White
+                        )
+                    }
+                    IconButton(onClick = onRequestDelete) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Eliminar foto",
+                            tint = Color.White
+                        )
+                    }
                 }
             }
         }

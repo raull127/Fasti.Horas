@@ -5,9 +5,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +30,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -42,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -55,35 +61,35 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.graficasbk.app.data.export.ScheduleFileHelper
 import com.graficasbk.app.data.preferences.OnboardingPreferences
 import com.graficasbk.app.data.preferences.TutorialTip
+import com.graficasbk.app.domain.calculator.SalaryCalculator
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
 import com.graficasbk.app.domain.model.PeriodSummary
 import com.graficasbk.app.ui.components.AtmosphericGlowBox
 import com.graficasbk.app.ui.components.GlowIntensity
 import com.graficasbk.app.ui.components.GlowOrigin
+import com.graficasbk.app.ui.components.TutorialBulletItem
 import com.graficasbk.app.ui.components.TutorialTipCard
 import com.graficasbk.app.ui.theme.FastiMonoStyles
 import com.graficasbk.app.ui.theme.FastiTheme
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Today
-import androidx.compose.material3.Surface
-import com.graficasbk.app.ui.components.TutorialBulletItem
-
-
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,6 +99,7 @@ fun StatsScreen(
     onboardingPreferences: OnboardingPreferences,
     onNavigateToHistory: () -> Unit,
     onNavigateToSavedSchedules: () -> Unit = {},
+    onNavigateToSalaryCalculator: (String) -> Unit = {},
     onNavigateBack: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -271,16 +278,18 @@ fun StatsScreen(
                         .format(monthFormatter)
                         .replaceFirstChar { it.titlecase(spanishLocale) }
 
-                    val monthTotalMinutes = uiState.monthSummary.totalMinutes
-                    val firstShare = if (monthTotalMinutes > 0L) {
-                        uiState.firstFortnight.totalMinutes.toFloat() / monthTotalMinutes.toFloat()
+                    val today = remember { LocalDate.now() }
+                    val monthLength = uiState.selectedMonth.lengthOfMonth()
+                    val isFirstFortnightHighlighted = if (uiState.selectedMonth == currentMonth) {
+                        today.dayOfMonth <= 15
                     } else {
-                        0f
+                        uiState.firstFortnight.totalMinutes > 0L &&
+                                uiState.firstFortnight.totalMinutes >= uiState.secondFortnight.totalMinutes
                     }
-                    val secondShare = if (monthTotalMinutes > 0L) {
-                        uiState.secondFortnight.totalMinutes.toFloat() / monthTotalMinutes.toFloat()
+                    val isSecondFortnightHighlighted = if (uiState.selectedMonth == currentMonth) {
+                        today.dayOfMonth >= 16
                     } else {
-                        0f
+                        uiState.secondFortnight.totalMinutes > uiState.firstFortnight.totalMinutes
                     }
 
                     Column(
@@ -315,61 +324,7 @@ fun StatsScreen(
                             }
                         }
 
-
-                        // 2) Tarjeta Total Mensual
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
-                        ) {
-                            Column(modifier = Modifier.padding(18.dp)) {
-                                Text(
-                                    text = "Total mensual",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = ShiftHoursCalculator.formatDuration(uiState.monthSummary.totalMinutes),
-                                    style = FastiMonoStyles.display,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-
-                                Spacer(modifier = Modifier.height(14.dp))
-                                HorizontalDivider(color = FastiTheme.colors.outlineVariant)
-                                Spacer(modifier = Modifier.height(14.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    StatMiniMetric(
-                                        label = "Días trabajados",
-                                        value = uiState.monthSummary.workedDays.toString()
-                                    )
-                                    StatMiniMetric(
-                                        label = "Francos (Off)",
-                                        value = uiState.monthSummary.offDays.toString()
-                                    )
-                                    StatMiniMetric(
-                                        label = "Promedio / horario",
-                                        value = ShiftHoursCalculator.formatDuration(uiState.averageMinutesPerWorkedDay)
-                                    )
-                                }
-                            }
-                        }
-
-                        // 3) Tarjetón unificado de 1.ª y 2.ª Quincena
-                        CombinedFortnightsCard(
-                            firstSummary = uiState.firstFortnight,
-                            firstShare = firstShare,
-                            secondSummary = uiState.secondFortnight,
-                            secondShare = secondShare,
-                            monthLength = uiState.selectedMonth.lengthOfMonth()
-                        )
-
-                        // 4) Tarjetón "Compartir y Guardar Datos"
+                        // 2) Tarjeta unificada: 1.ª Quincena + 2.ª Quincena + Total mensual + 3 métricas
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -377,128 +332,288 @@ fun StatsScreen(
                             border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
                         ) {
                             Column(
-                                modifier = Modifier.padding(18.dp),
+                                modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = "Compartir y Guardar Datos",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
+                                FortnightSummaryTile(
+                                    title = "1.ª Quincena",
+                                    rangeLabel = "1–15",
+                                    summary = uiState.firstFortnight,
+                                    isHighlighted = isFirstFortnightHighlighted
                                 )
-                                Text(
-                                    text = "Enviá tus horarios y fotos por WhatsApp o guardá una copia de seguridad.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { showShareDialog = true },
-                                        enabled = !uiState.isTransferBusy,
-                                        shape = RoundedCornerShape(999.dp),
-                                        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(46.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.FileUpload,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Exportar",
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
 
-                                    OutlinedButton(
-                                        onClick = { openFileLauncher.launch(arrayOf("*/*")) },
-                                        enabled = !uiState.isTransferBusy,
-                                        shape = RoundedCornerShape(999.dp),
-                                        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(46.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.FileDownload,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Importar",
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                FortnightSummaryTile(
+                                    title = "2.ª Quincena",
+                                    rangeLabel = "16–$monthLength",
+                                    summary = uiState.secondFortnight,
+                                    isHighlighted = isSecondFortnightHighlighted
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Total mensual",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = ShiftHoursCalculator.formatDuration(uiState.monthSummary.totalMinutes),
+                                        style = FastiMonoStyles.display,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
 
-                                if (uiState.isTransferBusy) {
-                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    StatMiniMetric(
+                                        label = "Días trabajados",
+                                        value = uiState.monthSummary.workedDays.toString(),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    StatMiniMetric(
+                                        label = "Francos (Off)",
+                                        value = uiState.monthSummary.offDays.toString(),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    StatMiniMetric(
+                                        label = "Promedio / horario",
+                                        value = ShiftHoursCalculator.formatDuration(uiState.averageMinutesPerWorkedDay),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+
+                        // 3) Tarjeta "Cálculo de Salario (BETA)"
+                        Card(
+                            onClick = { onNavigateToSalaryCalculator(uiState.selectedMonth.toString()) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Payments,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = buildAnnotatedString {
+                                                append("Cálculo de Salario ")
+                                                withStyle(
+                                                    SpanStyle(
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontWeight = FontWeight.Medium
+                                                    )
+                                                ) {
+                                                    append("(BETA)")
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "Abrir Cálculo de Salario",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                val salary = uiState.salaryBreakdown
+                                if (uiState.hasSalaryConfigured && salary != null) {
+                                    val firstNet = salary.firstFortnight.estimatedNet.roundToLong().toDouble()
+                                    val secondNet = salary.secondFortnight.estimatedNet.roundToLong().toDouble()
+                                    val monthlyNet = firstNet + secondNet
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        SalaryPreviewColumn(
+                                            amount = SalaryCalculator.formatPesos(monthlyNet),
+                                            label = "Mensual",
+                                            isPrimary = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        SalaryPreviewColumn(
+                                            amount = SalaryCalculator.formatPesos(firstNet),
+                                            label = "Primera",
+                                            isPrimary = false,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        SalaryPreviewColumn(
+                                            amount = SalaryCalculator.formatPesos(secondNet),
+                                            label = "Segunda",
+                                            isPrimary = false,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                } else {
                                     Text(
-                                        text = "Procesando archivo...",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = "Tocá para configurar tu valor por hora, horas nocturnas y adicionales.",
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
 
-                        // 5) Acceso a submenú "Gráficas Guardadas" (borrado múltiple)
+                        // 4) Tarjeta unificada: "Compartir y Guardar Datos" + "Gráficas Guardadas"
                         Card(
-                            onClick = onNavigateToSavedSchedules,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f)
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.PhotoLibrary,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp)
+                                    Text(
+                                        text = "Compartir y Guardar Datos",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
                                     )
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Enviá tus horarios y fotos por WhatsApp o guardá una copia de seguridad.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { showShareDialog = true },
+                                            enabled = !uiState.isTransferBusy,
+                                            shape = RoundedCornerShape(999.dp),
+                                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(46.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.FileUpload,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Exportar",
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = { openFileLauncher.launch(arrayOf("*/*")) },
+                                            enabled = !uiState.isTransferBusy,
+                                            shape = RoundedCornerShape(999.dp),
+                                            border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(46.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.FileDownload,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Importar",
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    if (uiState.isTransferBusy) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                         Text(
-                                            text = "Gráficas Guardadas",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Ver fechas guardadas, fotos y borrar varias a la vez",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            text = "Procesando archivo...",
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "Abrir Gráficas Guardadas",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+
+                                HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(onClick = onNavigateToSavedSchedules)
+                                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.PhotoLibrary,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "Gráficas Guardadas",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Ver fechas guardadas, fotos y borrar varias a la vez",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "Abrir Gráficas Guardadas",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
 
@@ -540,6 +655,8 @@ fun StatsScreen(
                     if (showShareDialog) {
                         AlertDialog(
                             onDismissRequest = { showShareDialog = false },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
                             title = { Text("Exportar horarios (.zip)") },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -627,6 +744,8 @@ fun StatsScreen(
                     uiState.pendingImport?.let { data ->
                         AlertDialog(
                             onDismissRequest = { viewModel.dismissPendingImport() },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
                             title = { Text("Confirmar carga de horas") },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -671,11 +790,135 @@ fun StatsScreen(
 }
 
 @Composable
-private fun StatMiniMetric(
+private fun FortnightSummaryTile(
+    title: String,
+    rangeLabel: String,
+    summary: PeriodSummary,
+    isHighlighted: Boolean
+) {
+    val hasHours = summary.totalMinutes > 0L
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = FastiTheme.colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isHighlighted) {
+                Box(
+                    modifier = Modifier
+                        .width(3.5.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "· $rangeLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Text(
+                        text = "${summary.workedDays} trab. · ${summary.offDays} off",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Text(
+                    text = ShiftHoursCalculator.formatDuration(summary.totalMinutes),
+                    style = FastiMonoStyles.large,
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        isHighlighted -> MaterialTheme.colorScheme.primary
+                        hasHours -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SalaryPreviewColumn(
+    amount: String,
     label: String,
-    value: String
+    isPrimary: Boolean,
+    modifier: Modifier = Modifier
 ) {
     Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = amount,
+            style = FastiMonoStyles.small,
+            fontWeight = FontWeight.Bold,
+            color = if (isPrimary) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun StatMiniMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -688,121 +931,10 @@ private fun StatMiniMetric(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@Composable
-private fun CombinedFortnightsCard(
-    firstSummary: PeriodSummary,
-    firstShare: Float,
-    secondSummary: PeriodSummary,
-    secondShare: Float,
-    monthLength: Int
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            FortnightSection(
-                title = "1.ª Quincena",
-                dateRangeLabel = "Días 1 al 15",
-                summary = firstSummary,
-                shareFraction = firstShare
-            )
-
-            HorizontalDivider(color = FastiTheme.colors.outlineVariant)
-
-            FortnightSection(
-                title = "2.ª Quincena",
-                dateRangeLabel = "Días 16 al $monthLength",
-                summary = secondSummary,
-                shareFraction = secondShare
-            )
-        }
-    }
-}
-
-@Composable
-private fun FortnightSection(
-    title: String,
-    dateRangeLabel: String,
-    summary: PeriodSummary,
-    shareFraction: Float
-) {
-    val clampedProgress = shareFraction.coerceIn(0f, 1f)
-    val hasHours = summary.totalMinutes > 0L
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = dateRangeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Text(
-                text = ShiftHoursCalculator.formatDuration(summary.totalMinutes),
-                style = FastiMonoStyles.medium,
-                fontWeight = FontWeight.Bold,
-                color = if (hasHours) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
-        }
-
-        // Barra de progreso limpia (sin punto naranja residual cuando está en 0h)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(7.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(FastiTheme.colors.surfaceContainerHigh)
-        ) {
-            if (clampedProgress > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(clampedProgress)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Trabajados: ${summary.workedDays}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Francos (Off): ${summary.offDays}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }

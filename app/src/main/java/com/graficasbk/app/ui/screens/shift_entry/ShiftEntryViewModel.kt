@@ -3,10 +3,16 @@ package com.graficasbk.app.ui.screens.shift_entry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.graficasbk.app.data.preferences.ManualShiftStore
+import com.graficasbk.app.data.remote.NoOpManualShiftStore
 import com.graficasbk.app.data.repository.ScheduleRepository
+import com.graficasbk.app.domain.calculator.RestPeriodChecker
+import com.graficasbk.app.domain.calculator.RestPeriodViolation
+import com.graficasbk.app.domain.calculator.ShiftDurationAlert
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
 import com.graficasbk.app.domain.model.ShiftStatus
 import com.graficasbk.app.domain.model.WorkShift
+import com.graficasbk.app.domain.ocr.BkScheduleParser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,21 +20,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
-import com.graficasbk.app.domain.calculator.RestPeriodChecker
-import com.graficasbk.app.domain.calculator.RestPeriodViolation
-import com.graficasbk.app.domain.calculator.ShiftDurationAlert
 
 data class ShiftEntryUiState(
     val isLoading: Boolean = true,
     val hasProfile: Boolean = false,
     val employeeLegajo: String = "",
-    val storeName: String = "",
     val selectedDate: LocalDate = LocalDate.now(),
     val existingShiftFound: Boolean = false,
     val status: ShiftStatus = ShiftStatus.WORKING,
     val startTime: LocalTime = LocalTime.of(9, 0),
     val endTime: LocalTime = LocalTime.of(14, 0),
-    val scheduleVersion: Int = 1,
+    val coverStore: String = "",
     val isSaving: Boolean = false
 ) {
     val calculatedMinutes: Long
@@ -50,7 +52,8 @@ data class ShiftEntryUiState(
 
 class ShiftEntryViewModel(
     private val repository: ScheduleRepository,
-    initialDateIso: String?
+    initialDateIso: String?,
+    private val manualShiftStore: ManualShiftStore = NoOpManualShiftStore
 ) : ViewModel() {
 
     private val initialDate: LocalDate = initialDateIso
@@ -88,12 +91,8 @@ class ShiftEntryViewModel(
         _uiState.update { it.copy(endTime = time) }
     }
 
-    fun incrementVersion() {
-        _uiState.update { it.copy(scheduleVersion = (it.scheduleVersion + 1).coerceAtMost(99)) }
-    }
-
-    fun decrementVersion() {
-        _uiState.update { it.copy(scheduleVersion = (it.scheduleVersion - 1).coerceAtLeast(1)) }
+    fun updateCoverStore(value: String) {
+        _uiState.update { it.copy(coverStore = value) }
     }
 
     fun saveShift(
@@ -116,11 +115,16 @@ class ShiftEntryViewModel(
                 status = current.status,
                 startTime = if (current.status == ShiftStatus.WORKING) current.startTime else null,
                 endTime = if (current.status == ShiftStatus.WORKING) current.endTime else null,
-                storeName = current.storeName.ifBlank { null },
-                scheduleVersion = current.scheduleVersion
+                storeName = if (current.status == ShiftStatus.WORKING) {
+                    current.coverStore.trim().ifBlank { null }
+                } else {
+                    null
+                },
+                scheduleVersion = 1
             )
 
             repository.saveShift(shift, recordHistory = true)
+            manualShiftStore.markManual(current.employeeLegajo, current.selectedDate)
 
             val allShifts = repository.getAllShiftsForEmployee(current.employeeLegajo)
             val triggeredViolations = RestPeriodChecker.findViolations(allShifts).filter {
@@ -149,6 +153,7 @@ class ShiftEntryViewModel(
                 date = current.selectedDate,
                 recordHistory = true
             )
+            manualShiftStore.clearManual(current.employeeLegajo, current.selectedDate)
             loadForDate(current.selectedDate)
             onDeleted()
         }
@@ -171,19 +176,32 @@ class ShiftEntryViewModel(
             }
 
             val existing = repository.getShift(profile.legajo, date)
+            val dailyMeta = repository.getDailyMeta(date)
+            val referenceStore = dailyMeta?.storeName?.takeIf { it.isNotBlank() } ?: profile.storeName
             _uiState.update {
                 if (existing != null) {
+                    val existingCoverStore = if (existing.status == ShiftStatus.WORKING) {
+                        existing.storeName
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                            ?.takeIf { store ->
+                                referenceStore.isBlank() ||
+                                        BkScheduleParser.isDifferentStore(store, referenceStore)
+                            }
+                            .orEmpty()
+                    } else {
+                        ""
+                    }
                     it.copy(
                         isLoading = false,
                         hasProfile = true,
                         employeeLegajo = profile.legajo,
-                        storeName = profile.storeName,
                         selectedDate = date,
                         existingShiftFound = true,
                         status = existing.status,
                         startTime = existing.startTime ?: LocalTime.of(9, 0),
                         endTime = existing.endTime ?: LocalTime.of(14, 0),
-                        scheduleVersion = existing.scheduleVersion,
+                        coverStore = existingCoverStore,
                         isSaving = false
                     )
                 } else {
@@ -191,13 +209,12 @@ class ShiftEntryViewModel(
                         isLoading = false,
                         hasProfile = true,
                         employeeLegajo = profile.legajo,
-                        storeName = profile.storeName,
                         selectedDate = date,
                         existingShiftFound = false,
                         status = ShiftStatus.WORKING,
                         startTime = LocalTime.of(9, 0),
                         endTime = LocalTime.of(14, 0),
-                        scheduleVersion = 1,
+                        coverStore = "",
                         isSaving = false
                     )
                 }
@@ -208,11 +225,12 @@ class ShiftEntryViewModel(
     companion object {
         fun factory(
             repository: ScheduleRepository,
-            initialDateIso: String?
+            initialDateIso: String?,
+            manualShiftStore: ManualShiftStore = NoOpManualShiftStore
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return ShiftEntryViewModel(repository, initialDateIso) as T
+                return ShiftEntryViewModel(repository, initialDateIso, manualShiftStore) as T
             }
         }
     }

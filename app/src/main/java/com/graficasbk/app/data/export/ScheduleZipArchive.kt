@@ -65,16 +65,27 @@ object ScheduleZipArchive {
         dailyMetas: List<DailyScheduleMeta>,
         storeName: String = "",
         exportedAt: LocalDateTime = LocalDateTime.now(),
+        maxPhotoAgeDays: Long? = SchedulePhotoStorage.EXPORT_PHOTO_MAX_AGE_DAYS,
         photoCompressor: (File, OutputStream) -> Boolean = { file, out ->
             SchedulePhotoStorage.compressPhotoForExport(file, out)
         }
     ): ZipExportStats {
         val uniqueMetasByDate = dailyMetas.associateBy { it.date }.values.sortedBy { it.date }
         val includedPhotos = linkedMapOf<LocalDate, String>()
+        val exportDate = exportedAt.toLocalDate()
 
         ZipOutputStream(BufferedOutputStream(outputStream)).use { zipOut ->
-            // 1) Recomprimir y agregar de a una foto por vez (bajo uso de RAM)
+            // 1) Recomprimir y agregar de a una foto por vez (solo fotos <= 30 días + futuras)
             for (meta in uniqueMetasByDate) {
+                if (maxPhotoAgeDays != null &&
+                    !SchedulePhotoStorage.isDateWithinRetention(
+                        date = meta.date,
+                        maxAgeDays = maxPhotoAgeDays,
+                        referenceDate = exportDate
+                    )
+                ) {
+                    continue
+                }
                 val path = meta.imageFilePath?.trim().orEmpty()
                 if (path.isBlank()) continue
                 val sourceFile = File(path)

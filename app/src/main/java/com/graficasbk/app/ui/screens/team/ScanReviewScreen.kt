@@ -1,6 +1,7 @@
 package com.graficasbk.app.ui.screens.team
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,20 +33,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -86,12 +91,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.graficasbk.app.R
 import com.graficasbk.app.domain.calculator.ShiftHoursCalculator
+import com.graficasbk.app.domain.model.EmployeeProfile
 import com.graficasbk.app.domain.model.ShiftStatus
 import com.graficasbk.app.domain.ocr.ParsedScheduleResult
 import com.graficasbk.app.domain.ocr.ParsedScheduleRow
@@ -144,6 +152,7 @@ data class ScanReviewSession(
 fun ScanReviewOverlay(
     session: ScanReviewSession,
     currentUserLegajo: String = "",
+    recentEmployees: List<EmployeeProfile> = emptyList(),
     onSelectPage: (Int) -> Unit,
     onRemovePage: (Int) -> Unit,
     onUpdatePageDate: (Int, LocalDate) -> Unit,
@@ -166,6 +175,17 @@ fun ScanReviewOverlay(
     var editingRow by remember { mutableStateOf<ParsedScheduleRow?>(null) }
     var creatingNewRow by remember { mutableStateOf(false) }
     var showCancelConfirm by remember { mutableStateOf(false) }
+
+    val existingLegajosInActivePage = remember(activePage.parsedResult.rows) {
+        activePage.parsedResult.rows
+            .map { it.legajo.trim().uppercase(spanishLocale) }
+            .toSet()
+    }
+    val availableRecentEmployees = remember(recentEmployees, existingLegajosInActivePage) {
+        recentEmployees.filter { emp ->
+            emp.legajo.trim().uppercase(spanishLocale) !in existingLegajosInActivePage
+        }
+    }
 
     val isDark = FastiTheme.colors.isDark
     val photoButtonContainer = MaterialTheme.colorScheme.primaryContainer
@@ -533,6 +553,8 @@ fun ScanReviewOverlay(
     if (rowToEdit != null || creatingNewRow) {
         EditParsedRowDialog(
             initialRow = rowToEdit,
+            availableRecentEmployees = availableRecentEmployees,
+            hasAnyRecentEmployees = recentEmployees.isNotEmpty(),
             onDismiss = {
                 editingRow = null
                 creatingNewRow = false
@@ -1032,23 +1054,23 @@ private fun ReviewEmployeeCompactRow(
             }
         }
 
-        // Columna horario + horas (con "!!" rojo a la izquierda si trabaja 9 horas o más)
+        // Columna horario + pala + horas (aviso rojo "!!" + pala roja si trabaja 10 horas o más)
         if (isWorking) {
             val start = row.startTime?.format(timeFormatter) ?: "??:??"
             val end = row.endTime?.format(timeFormatter) ?: "??:??"
-            val durationMinutes = if (row.startTime != null && row.endTime != null) {
-                row.durationMinutes()
-            } else {
-                0L
-            }
-            val durationLabel = if (row.startTime != null && row.endTime != null) {
+            val hasBothTimes = row.startTime != null && row.endTime != null
+            val durationMinutes = if (hasBothTimes) row.durationMinutes() else 0L
+            val durationLabel = if (hasBothTimes) {
                 ShiftHoursCalculator.formatDuration(durationMinutes)
             } else {
                 "?"
             }
-            val isLongShift = row.startTime != null &&
-                    row.endTime != null &&
-                    durationMinutes >= 9L * 60L
+            val isLongShift = hasBothTimes && durationMinutes >= 10L * 60L
+            val durationTint = if (isLongShift) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
@@ -1065,7 +1087,7 @@ private fun ReviewEmployeeCompactRow(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     if (isLongShift) {
                         Text(
@@ -1077,10 +1099,19 @@ private fun ReviewEmployeeCompactRow(
                             softWrap = false
                         )
                     }
+                    if (hasBothTimes) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_shovel_solid),
+                            contentDescription = null,
+                            tint = durationTint,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                     Text(
                         text = durationLabel,
                         style = FastiMonoStyles.xSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (isLongShift) FontWeight.SemiBold else FontWeight.Normal,
+                        color = durationTint,
                         maxLines = 1
                     )
                 }
@@ -1131,11 +1162,14 @@ private fun ReviewEmployeeCompactRow(
 @Composable
 private fun EditParsedRowDialog(
     initialRow: ParsedScheduleRow?,
+    availableRecentEmployees: List<EmployeeProfile>,
+    hasAnyRecentEmployees: Boolean,
     onDismiss: () -> Unit,
     onSave: (ParsedScheduleRow) -> Unit
 ) {
     val spanishLocale = remember { Locale.forLanguageTag("es-AR") }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val isAddingNew = initialRow == null
 
     var legajo by remember(initialRow?.id) { mutableStateOf(initialRow?.legajo.orEmpty()) }
     var fullName by remember(initialRow?.id) { mutableStateOf(initialRow?.fullName.orEmpty()) }
@@ -1144,6 +1178,32 @@ private fun EditParsedRowDialog(
     var endTime by remember(initialRow?.id) { mutableStateOf(initialRow?.endTime ?: LocalTime.of(17, 0)) }
     var coverStore by remember(initialRow?.id) { mutableStateOf(initialRow?.coverStore.orEmpty()) }
     var editingStart by remember { mutableStateOf<Boolean?>(null) }
+
+    var recentDropdownExpanded by remember { mutableStateOf(false) }
+    var recentSearchQuery by remember { mutableStateOf("") }
+
+    val filteredRecentEmployees = remember(availableRecentEmployees, recentSearchQuery) {
+        val query = recentSearchQuery.trim()
+        if (query.isEmpty()) {
+            availableRecentEmployees
+        } else {
+            availableRecentEmployees.filter { emp ->
+                emp.fullName.contains(query, ignoreCase = true) ||
+                        emp.legajo.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
+    val matchedRecentEmployee = remember(availableRecentEmployees, legajo) {
+        val cleanLegajo = legajo.trim()
+        if (cleanLegajo.isBlank()) {
+            null
+        } else {
+            availableRecentEmployees.firstOrNull {
+                it.legajo.equals(cleanLegajo, ignoreCase = true)
+            }
+        }
+    }
 
     val canSave = legajo.isNotBlank() &&
             fullName.isNotBlank() &&
@@ -1189,7 +1249,7 @@ private fun EditParsedRowDialog(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (initialRow == null) Icons.Outlined.PersonAdd else Icons.Outlined.Edit,
+                                    imageVector = if (isAddingNew) Icons.Outlined.PersonAdd else Icons.Outlined.Edit,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
@@ -1197,7 +1257,7 @@ private fun EditParsedRowDialog(
                             }
                         }
                         Text(
-                            text = if (initialRow == null) "Agregar empleado" else "Editar fila",
+                            text = if (isAddingNew) "Agregar empleado" else "Editar fila",
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1209,6 +1269,220 @@ private fun EditParsedRowDialog(
                             contentDescription = "Cerrar",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+
+                // Desplegable rápido de empleados recientes (últimos 30 días, excluyendo los de esta planilla)
+                if (isAddingNew) {
+                    when {
+                        availableRecentEmployees.isNotEmpty() -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    onClick = { recentDropdownExpanded = !recentDropdownExpanded },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (recentDropdownExpanded || matchedRecentEmployee != null) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
+                                    } else {
+                                        FastiTheme.colors.surfaceContainerLow
+                                    },
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (recentDropdownExpanded || matchedRecentEmployee != null) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                        } else {
+                                            FastiTheme.colors.outlineVariant
+                                        }
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Groups,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                        ) {
+                                            Text(
+                                                text = matchedRecentEmployee?.fullName
+                                                    ?: "Elegir empleado reciente (${availableRecentEmployees.size})",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (matchedRecentEmployee != null) {
+                                                    "Legajo ${matchedRecentEmployee.legajo} · tocar para cambiar"
+                                                } else {
+                                                    "Últimos 30 días · completa legajo y nombre"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (recentDropdownExpanded) {
+                                                Icons.Filled.KeyboardArrowUp
+                                            } else {
+                                                Icons.Filled.KeyboardArrowDown
+                                            },
+                                            contentDescription = if (recentDropdownExpanded) "Contraer lista" else "Desplegar lista",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = recentDropdownExpanded) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = FastiTheme.colors.surfaceContainerLow,
+                                        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            if (availableRecentEmployees.size > 5) {
+                                                OutlinedTextField(
+                                                    value = recentSearchQuery,
+                                                    onValueChange = { recentSearchQuery = it },
+                                                    placeholder = { Text("Buscar por nombre o legajo...") },
+                                                    singleLine = true,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Search,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    },
+                                                    trailingIcon = if (recentSearchQuery.isNotEmpty()) {
+                                                        {
+                                                            IconButton(onClick = { recentSearchQuery = "" }) {
+                                                                Icon(
+                                                                    imageVector = Icons.Outlined.Close,
+                                                                    contentDescription = "Limpiar búsqueda",
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    } else {
+                                                        null
+                                                    },
+                                                    colors = fieldColors,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(10.dp)
+                                                )
+                                                HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+                                            }
+
+                                            if (filteredRecentEmployees.isEmpty()) {
+                                                Text(
+                                                    text = "Sin coincidencias para \"$recentSearchQuery\"",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
+                                                )
+                                            } else {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(max = 210.dp)
+                                                        .verticalScroll(rememberScrollState())
+                                                ) {
+                                                    filteredRecentEmployees.forEachIndexed { index, emp ->
+                                                        val isSelected = emp.legajo.equals(
+                                                            legajo.trim(),
+                                                            ignoreCase = true
+                                                        )
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .background(
+                                                                    if (isSelected) {
+                                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                                                    } else {
+                                                                        Color.Transparent
+                                                                    }
+                                                                )
+                                                                .clickable {
+                                                                    legajo = emp.legajo
+                                                                    fullName = emp.fullName
+                                                                    recentDropdownExpanded = false
+                                                                    recentSearchQuery = ""
+                                                                }
+                                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            Column(
+                                                                modifier = Modifier.weight(1f),
+                                                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = emp.fullName,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = if (isSelected) {
+                                                                        MaterialTheme.colorScheme.primary
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.onSurface
+                                                                    },
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                                Text(
+                                                                    text = "Legajo ${emp.legajo}",
+                                                                    style = FastiMonoStyles.xSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    maxLines = 1
+                                                                )
+                                                            }
+                                                            if (isSelected) {
+                                                                Icon(
+                                                                    imageVector = Icons.Filled.Check,
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
+                                                        }
+
+                                                        if (index < filteredRecentEmployees.lastIndex) {
+                                                            HorizontalDivider(
+                                                                color = FastiTheme.colors.outlineVariant
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        hasAnyRecentEmployees -> {
+                            Text(
+                                text = "Todos los empleados de los últimos 30 días ya están en esta planilla.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.graficasbk.app.BuildConfig
 import com.graficasbk.app.R
 import com.graficasbk.app.ui.theme.FastiTheme
 import kotlinx.coroutines.launch
@@ -47,6 +48,7 @@ fun SplashTransitionOverlay(
     val glowEnabled = LocalAtmosphericGlowEnabled.current
     val backgroundColor = MaterialTheme.colorScheme.background
     val titleColor = MaterialTheme.colorScheme.onBackground
+    val versionColor = MaterialTheme.colorScheme.onSurfaceVariant
     val borderColor = FastiTheme.colors.outlineVariant
 
     val glowOrange = if (isDark) DarkGlowOrange else LightGlowOrange
@@ -59,7 +61,7 @@ fun SplashTransitionOverlay(
     val glowProgress = remember { Animatable(0f) }
     // Escala sutil del logo
     val logoScale = remember { Animatable(0.96f) }
-    // Aparición suave del nombre "Fasti Horas"
+    // Aparición suave del nombre "Fasti Horas" y la versión
     val titleAlpha = remember { Animatable(0f) }
     // Desvanecimiento final del overlay completo hacia la app
     val overlayAlpha = remember { Animatable(1f) }
@@ -202,14 +204,24 @@ fun SplashTransitionOverlay(
                 }
             }
 
-            Text(
-                text = "Fasti Horas",
-                style = MaterialTheme.typography.headlineMedium,
-                color = titleColor,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.graphicsLayer {
                     alpha = titleAlpha.value
                 }
-            )
+            ) {
+                Text(
+                    text = "Fasti Horas",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = titleColor
+                )
+                Text(
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = versionColor
+                )
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -30,11 +31,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.NightsStay
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Today
-import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,8 +48,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,11 +62,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.graficasbk.app.data.preferences.OnboardingPreferences
@@ -69,6 +81,7 @@ import com.graficasbk.app.domain.model.WorkShift
 import com.graficasbk.app.ui.components.AtmosphericGlowBox
 import com.graficasbk.app.ui.components.GlowIntensity
 import com.graficasbk.app.ui.components.GlowOrigin
+import com.graficasbk.app.ui.components.TutorialBulletItem
 import com.graficasbk.app.ui.components.TutorialTipCard
 import com.graficasbk.app.ui.theme.FastiMonoStyles
 import com.graficasbk.app.ui.theme.FastiTheme
@@ -76,10 +89,19 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import androidx.compose.material.icons.outlined.EditCalendar
-import com.graficasbk.app.ui.components.TutorialBulletItem
 
 private val weekDayHeaders = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+
+private fun extractCalendarUserFirstName(fullName: String, locale: Locale): String {
+    val trimmed = fullName.trim()
+    if (trimmed.isBlank()) return ""
+    val rawFirst = if (',' in trimmed) {
+        trimmed.substringAfter(',').trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+    } else {
+        trimmed.split(Regex("\\s+")).firstOrNull().orEmpty()
+    }
+    return rawFirst.lowercase(locale).replaceFirstChar { it.titlecase(locale) }
+}
 
 @Composable
 fun CalendarScreen(
@@ -94,16 +116,28 @@ fun CalendarScreen(
 
     val spanishLocale = remember { Locale.forLanguageTag("es-AR") }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", spanishLocale) }
-    val fullDateFormatter = remember { DateTimeFormatter.ofPattern("EEEE d 'de' MMM, yyyy", spanishLocale) }
+    val fullDateFormatter = remember { DateTimeFormatter.ofPattern("EEEE - dd/MM", spanishLocale) }
+    val shortDateFormatter = remember { DateTimeFormatter.ofPattern("EEE d MMM", spanishLocale) }
     val today = remember { LocalDate.now() }
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     var armedDateForDoubleTap by remember { mutableStateOf<LocalDate?>(null) }
+    var showNoteEditorDialog by remember { mutableStateOf(false) }
+
+    val holidayDotColor = if (FastiTheme.colors.isDark) {
+        Color(0xFFF5B731)
+    } else {
+        Color(0xFFE5A400)
+    }
 
     val showEditCardTutorial = onboardingPreferences.isTipVisible(
         dismissed = dismissedTips,
         legajo = currentUserLegajo,
         tip = TutorialTip.CALENDAR_EDIT_CARD
     )
+
+    val userFirstName = remember(uiState.currentUserFullName) {
+        extractCalendarUserFirstName(uiState.currentUserFullName, spanishLocale)
+    }
 
     AtmosphericGlowBox(
         origin = GlowOrigin.TOP_CENTER,
@@ -280,6 +314,9 @@ fun CalendarScreen(
                                                     CalendarDayCell(
                                                         date = date,
                                                         shift = shift,
+                                                        hasNote = !monthState.notesByDate[date].isNullOrBlank(),
+                                                        isHoliday = date in monthState.holidayDatesInMonth,
+                                                        holidayDotColor = holidayDotColor,
                                                         isToday = date == today,
                                                         isSelected = date == monthState.selectedDate,
                                                         isFuture = date.isAfter(today),
@@ -305,7 +342,7 @@ fun CalendarScreen(
                             HorizontalDivider(color = FastiTheme.colors.outlineVariant)
                             Spacer(modifier = Modifier.height(2.dp))
 
-                            // Leyenda: Trabajado = Naranja terracota · Asignado = Verde · Franco (Off) = Gris
+                            // Leyenda: Trabajado · Asignado · Franco (Off) · Feriado
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -322,6 +359,10 @@ fun CalendarScreen(
                                 CalendarLegendItem(
                                     color = FastiTheme.colors.onOffContainer,
                                     label = "Franco (Off)"
+                                )
+                                CalendarLegendItem(
+                                    color = holidayDotColor,
+                                    label = "Feriado"
                                 )
                             }
                         }
@@ -367,54 +408,74 @@ fun CalendarScreen(
                         }
                     }
 
-                    // 2do tarjetón: visible únicamente en días con horario ya cargado
-                    val existingShift = uiState.selectedDayShift
-                    if (existingShift != null) {
-                        if (showEditCardTutorial) {
-                            TutorialTipCard(
-                                icon = Icons.Outlined.EditCalendar,
-                                title = "Opciones del día",
-                                message = "Cuando tocás un día con horario cargado, abajo podés:",
-                                bullets = listOf(
-                                    TutorialBulletItem(
-                                        icon = Icons.Outlined.Edit,
-                                        label = "Editar horario",
-                                        description = "modificá tu horario de ese día."
-                                    ),
-                                    TutorialBulletItem(
-                                        icon = Icons.Outlined.Groups,
-                                        label = "Ver equipo",
-                                        description = "mirá qué compañeros trabajan ese día."
-                                    )
+                    if (showEditCardTutorial) {
+                        TutorialTipCard(
+                            icon = Icons.Outlined.EditCalendar,
+                            title = "Opciones del día",
+                            message = "Cuando tocás un día del calendario, abajo podés:",
+                            bullets = listOf(
+                                TutorialBulletItem(
+                                    icon = Icons.Outlined.Edit,
+                                    label = "Editar",
+                                    description = "cargá o modificá tu horario de ese día."
                                 ),
-                                onDismissClick = {
-                                    onboardingPreferences.dismissTip(
-                                        legajo = currentUserLegajo,
-                                        tip = TutorialTip.CALENDAR_EDIT_CARD
-                                    )
-                                }
-                            )
-                        }
-
-                        SelectedDayDetailCard(
-                            selectedDate = uiState.selectedDate,
-                            shift = existingShift,
-                            today = today,
-                            fullDateFormatter = fullDateFormatter,
-                            spanishLocale = spanishLocale,
-                            onEditClick = {
-                                onNavigateToShiftEntry(uiState.selectedDate.toString())
-                            },
-                            onOpenTeamClick = {
-                                onNavigateToTeam(uiState.selectedDate)
+                                TutorialBulletItem(
+                                    icon = Icons.Outlined.Groups,
+                                    label = "Ver equipo",
+                                    description = "mirá qué compañeros trabajan ese día."
+                                )
+                            ),
+                            onDismissClick = {
+                                onboardingPreferences.dismissTip(
+                                    legajo = currentUserLegajo,
+                                    tip = TutorialTip.CALENDAR_EDIT_CARD
+                                )
                             }
                         )
                     }
+
+                    // Tarjeta completa del día seleccionado (tanto con horario cargado como vacío)
+                    SelectedDayDetailCard(
+                        selectedDate = uiState.selectedDate,
+                        shift = uiState.selectedDayShift,
+                        userFirstName = userFirstName,
+                        note = uiState.selectedDayNote,
+                        today = today,
+                        fullDateFormatter = fullDateFormatter,
+                        spanishLocale = spanishLocale,
+                        onEditNoteClick = { showNoteEditorDialog = true },
+                        onEditClick = {
+                            onNavigateToShiftEntry(uiState.selectedDate.toString())
+                        },
+                        onOpenTeamClick = {
+                            onNavigateToTeam(uiState.selectedDate)
+                        }
+                    )
 
                     Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
+    }
+
+    if (showNoteEditorDialog) {
+        val shortDateLabel = uiState.selectedDate
+            .format(shortDateFormatter)
+            .replaceFirstChar { it.titlecase(spanishLocale) }
+
+        DayNoteEditorDialog(
+            dateLabel = shortDateLabel,
+            initialNote = uiState.selectedDayNote.orEmpty(),
+            onDismiss = { showNoteEditorDialog = false },
+            onSave = { updatedText ->
+                viewModel.saveNoteForSelectedDate(updatedText)
+                showNoteEditorDialog = false
+            },
+            onDelete = {
+                viewModel.deleteNoteForSelectedDate()
+                showNoteEditorDialog = false
+            }
+        )
     }
 }
 
@@ -422,6 +483,9 @@ fun CalendarScreen(
 private fun CalendarDayCell(
     date: LocalDate,
     shift: WorkShift?,
+    hasNote: Boolean,
+    isHoliday: Boolean,
+    holidayDotColor: Color,
     isToday: Boolean,
     isSelected: Boolean,
     isFuture: Boolean,
@@ -429,6 +493,8 @@ private fun CalendarDayCell(
     modifier: Modifier = Modifier
 ) {
     val colors = FastiTheme.colors
+    val noteCornerColor = MaterialTheme.colorScheme.primary
+    val cardSurfaceColor = MaterialTheme.colorScheme.surface
 
     // Trabajado (pasado/hoy) = Naranja terracota · Asignado (futuro) = Verde · Franco = Gris
     val containerColor = when {
@@ -466,31 +532,91 @@ private fun CalendarDayCell(
         color = containerColor,
         border = border
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 5.dp, horizontal = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = date.dayOfMonth.toString(),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
-            )
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Indicador de nota: esquina doblada estilo papel (dog-ear) arriba a la izquierda
+            if (hasNote) {
+                val foldShadowColor = Color.Black.copy(alpha = if (colors.isDark) 0.32f else 0.16f)
+                Canvas(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .size(13.dp)
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val cornerRadius = 2.dp.toPx()
 
-            if (badgeText != null) {
+                    if (shift != null) {
+                        val cutPath = Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(w, 0f)
+                            lineTo(0f, h)
+                            close()
+                        }
+                        drawPath(path = cutPath, color = cardSurfaceColor)
+                    }
+
+                    val shadowOffset = 1.dp.toPx()
+                    val shadowPath = Path().apply {
+                        moveTo(w, shadowOffset)
+                        lineTo(w, h - cornerRadius + shadowOffset)
+                        quadraticTo(
+                            w, h + shadowOffset,
+                            w - cornerRadius, h + shadowOffset
+                        )
+                        lineTo(shadowOffset, h + shadowOffset)
+                        close()
+                    }
+                    drawPath(path = shadowPath, color = foldShadowColor)
+
+                    val foldPath = Path().apply {
+                        moveTo(w, 0f)
+                        lineTo(w, h - cornerRadius)
+                        quadraticTo(w, h, w - cornerRadius, h)
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(path = foldPath, color = noteCornerColor)
+                }
+            }
+
+            // Indicador de feriado: punto amarillo arriba a la derecha
+            if (isHoliday) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 5.dp, end = 5.dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(holidayDotColor)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 5.dp, horizontal = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
                 Text(
-                    text = badgeText,
-                    style = FastiMonoStyles.xSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = badgeColor,
+                    text = date.dayOfMonth.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1
                 )
-            } else {
-                Spacer(modifier = Modifier.height(14.dp))
+
+                if (badgeText != null) {
+                    Text(
+                        text = badgeText,
+                        style = FastiMonoStyles.xSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeColor,
+                        maxLines = 1
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
             }
         }
     }
@@ -508,11 +634,13 @@ private fun CalendarLegendItem(
                 .clip(CircleShape)
                 .background(color)
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -520,21 +648,46 @@ private fun CalendarLegendItem(
 @Composable
 private fun SelectedDayDetailCard(
     selectedDate: LocalDate,
-    shift: WorkShift,
+    shift: WorkShift?,
+    userFirstName: String,
+    note: String?,
     today: LocalDate,
     fullDateFormatter: DateTimeFormatter,
     spanishLocale: Locale,
+    onEditNoteClick: () -> Unit,
     onEditClick: () -> Unit,
     onOpenTeamClick: () -> Unit
 ) {
+    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val dateLabel = selectedDate
         .format(fullDateFormatter)
         .replaceFirstChar { it.titlecase(spanishLocale) }
 
+    val isToday = selectedDate == today
     val dayTag = when {
-        selectedDate == today -> "Hoy"
+        isToday -> "Hoy"
         selectedDate.isAfter(today) -> "Próximo"
         else -> "Pasado"
+    }
+
+    val isDark = FastiTheme.colors.isDark
+    val tonalButtonContainer = if (isDark) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val tonalButtonBorder = MaterialTheme.colorScheme.primary.copy(
+        alpha = if (isDark) 0.48f else 0.40f
+    )
+    val tonalButtonContent = if (isDark) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        FastiTheme.colors.onWorkedContainer
+    }
+    val neutralButtonContainer = if (isDark) {
+        FastiTheme.colors.surfaceContainerHigh.copy(alpha = 0.55f)
+    } else {
+        FastiTheme.colors.surfaceContainerLow
     }
 
     Card(
@@ -545,114 +698,145 @@ private fun SelectedDayDetailCard(
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = dateLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = dateLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = FastiTheme.colors.surfaceContainerHigh
+                    color = if (isToday) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        FastiTheme.colors.surfaceContainerHigh
+                    }
                 ) {
                     Text(
                         text = dayTag,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isToday) {
+                            tonalButtonContent
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
 
-            Text(
-                text = ShiftHoursCalculator.formatShiftSummary(shift),
-                style = FastiMonoStyles.large,
-                color = if (shift.status == ShiftStatus.WORKING) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    FastiTheme.colors.onOffContainer
-                },
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
+            when {
+                shift == null -> {
+                    val emptyLabel = if (userFirstName.isNotBlank()) {
+                        "Horas de $userFirstName Sin Cargar"
+                    } else {
+                        "Horas Sin Cargar"
+                    }
+                    Text(
+                        text = emptyLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-            val isOvernight = shift.status == ShiftStatus.WORKING &&
-                    shift.startTime != null &&
-                    shift.endTime != null &&
-                    shift.endTime.isBefore(shift.startTime)
+                shift.status == ShiftStatus.WORKING -> {
+                    val startStr = shift.startTime?.format(timeFormatter) ?: "--:--"
+                    val endStr = shift.endTime?.format(timeFormatter) ?: "--:--"
+                    val durStr = ShiftHoursCalculator.formatDuration(
+                        ShiftHoursCalculator.calculateShiftMinutes(shift)
+                    )
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface)) {
+                                append("$startStr - $endStr ")
+                            }
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                                append("($durStr)")
+                            }
+                        },
+                        style = FastiMonoStyles.large,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Planilla v${shift.scheduleVersion}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (isOvernight) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.NightsStay,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Horario nocturno",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    val isOvernight = shift.startTime != null &&
+                            shift.endTime != null &&
+                            shift.endTime.isBefore(shift.startTime)
+                    if (isOvernight) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.NightsStay,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Horario nocturno",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(2.dp))
+                else -> {
+                    Text(
+                        text = "Franco (Off)",
+                        style = FastiMonoStyles.large,
+                        color = FastiTheme.colors.onOffContainer,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = onEditClick,
-                    shape = RoundedCornerShape(999.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(0.58f)
-                        .height(46.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Editar horario",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
                 OutlinedButton(
                     onClick = onOpenTeamClick,
                     shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = tonalButtonContainer,
+                        contentColor = tonalButtonContent
+                    ),
+                    border = BorderStroke(1.dp, tonalButtonBorder),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(0.42f)
-                        .height(46.dp)
+                        .weight(1f)
+                        .height(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Groups,
@@ -662,15 +846,199 @@ private fun SelectedDayDetailCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Ver equipo",
-                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                OutlinedButton(
+                    onClick = onEditClick,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = neutralButtonContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.height(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Editar",
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
+
+            HorizontalDivider(color = FastiTheme.colors.outlineVariant)
+
+            DayNoteBox(
+                note = note,
+                onClick = onEditNoteClick
+            )
         }
     }
+}
+
+@Composable
+private fun DayNoteBox(
+    note: String?,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(if (note.isNullOrBlank()) 999.dp else 16.dp)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = FastiTheme.colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+    ) {
+        DayNoteContent(
+            note = note,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+    }
+}
+
+@Composable
+private fun DayNoteContent(
+    note: String?,
+    modifier: Modifier = Modifier
+) {
+    val hasNote = !note.isNullOrBlank()
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Description,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Nota",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = if (hasNote) "Editar" else "Agregar",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        if (hasNote) {
+            Text(
+                text = note!!,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun DayNoteEditorDialog(
+    dateLabel: String,
+    initialNote: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onDelete: () -> Unit
+) {
+    var draftText by remember(initialNote) { mutableStateOf(initialNote) }
+    val hasExistingNote = initialNote.isNotBlank()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(22.dp),
+        title = {
+            Text(
+                text = "Nota · $dateLabel",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = draftText,
+                    onValueChange = { draftText = it },
+                    placeholder = {
+                        Text("Escribí un recordatorio o detalle para este día...")
+                    },
+                    minLines = 3,
+                    maxLines = 6,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = FastiTheme.colors.surfaceContainerLow,
+                        unfocusedContainerColor = FastiTheme.colors.surfaceContainerLow,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = FastiTheme.colors.outlineVariant
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (hasExistingNote) {
+                    TextButton(
+                        onClick = onDelete,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            text = "Eliminar nota",
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(draftText) }) {
+                Text("Guardar", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
 }
 
 private fun buildMonthWeeks(month: YearMonth): List<List<LocalDate?>> {

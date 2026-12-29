@@ -21,6 +21,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import com.graficasbk.app.data.storage.SchedulePhotoStorage
 
 
 
@@ -239,5 +240,92 @@ class ScheduleZipArchiveTest {
             stagingBaseDir = stagingBase
         )
         assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun writeZipArchive_onlyIncludesPhotosWithin30DaysAndKeepsAllShifts() {
+        val exportDate = LocalDate.of(2026, 12, 20)
+        val tooOldDate = LocalDate.of(2026, 11, 19)    // 31 días -> excluir foto, conservar horario
+        val boundaryDate = LocalDate.of(2026, 11, 20)  // 30 días exactos -> incluir foto
+        val recentDate = LocalDate.of(2026, 12, 18)    // 2 días -> incluir foto
+        val futureDate = LocalDate.of(2026, 12, 25)    // futura -> incluir foto
+
+        val oldPhoto = tempFolder.newFile("grafica_2026-11-19_1.jpg").apply { writeBytes("old".toByteArray()) }
+        val boundaryPhoto = tempFolder.newFile("grafica_2026-11-20_1.jpg").apply { writeBytes("bound".toByteArray()) }
+        val recentPhoto = tempFolder.newFile("grafica_2026-12-18_1.jpg").apply { writeBytes("recent".toByteArray()) }
+        val futurePhoto = tempFolder.newFile("grafica_2026-12-25_1.jpg").apply { writeBytes("future".toByteArray()) }
+
+        val emp = EmployeeProfile("B00001", "PEREZ, JUAN", "19 - Local Centro")
+        val shifts = listOf(
+            WorkShift(tooOldDate, "B00001", ShiftStatus.WORKING, LocalTime.of(9, 0), LocalTime.of(14, 0)),
+            WorkShift(boundaryDate, "B00001", ShiftStatus.WORKING, LocalTime.of(9, 0), LocalTime.of(14, 0)),
+            WorkShift(recentDate, "B00001", ShiftStatus.WORKING, LocalTime.of(9, 0), LocalTime.of(14, 0)),
+            WorkShift(futureDate, "B00001", ShiftStatus.WORKING, LocalTime.of(9, 0), LocalTime.of(14, 0))
+        )
+        val metas = listOf(
+            DailyScheduleMeta(tooOldDate, "19 - Local Centro", 1, oldPhoto.absolutePath),
+            DailyScheduleMeta(boundaryDate, "19 - Local Centro", 1, boundaryPhoto.absolutePath),
+            DailyScheduleMeta(recentDate, "19 - Local Centro", 1, recentPhoto.absolutePath),
+            DailyScheduleMeta(futureDate, "19 - Local Centro", 1, futurePhoto.absolutePath)
+        )
+
+        val zipOut = ByteArrayOutputStream()
+        val stats = ScheduleZipArchive.writeZipArchive(
+            outputStream = zipOut,
+            employeesWithShifts = listOf(emp to shifts),
+            dailyMetas = metas,
+            storeName = "19 - Local Centro",
+            exportedAt = exportDate.atTime(10, 0),
+            photoCompressor = { file, out ->
+                file.inputStream().use { it.copyTo(out) }
+                true
+            }
+        )
+
+        assertEquals(3, stats.photoCount)
+        assertEquals(4, stats.shiftCount)
+
+        val stagingBase = tempFolder.newFolder("staging_30d")
+        val imported = ScheduleZipArchive.readArchiveOrJson(
+            inputStream = ByteArrayInputStream(zipOut.toByteArray()),
+            stagingBaseDir = stagingBase
+        ).getOrThrow()
+
+        assertEquals(4, imported.teamResult.shifts.size)
+        assertNull(imported.stagedPhotosByDate[tooOldDate])
+        assertNotNull(imported.stagedPhotosByDate[boundaryDate])
+        assertNotNull(imported.stagedPhotosByDate[recentDate])
+        assertNotNull(imported.stagedPhotosByDate[futureDate])
+    }
+
+    @Test
+    fun purgeExpiredPhotosInDirectory_deletesOnlyPhotosOlderThan60Days() {
+        val dir = tempFolder.newFolder("retention_60d")
+        val referenceDate = LocalDate.of(2026, 12, 20)
+
+        val expired = File(dir, SchedulePhotoStorage.buildPhotoFileName(referenceDate.minusDays(61), 1L)).apply {
+            writeBytes("expired".toByteArray())
+        }
+        val boundary = File(dir, SchedulePhotoStorage.buildPhotoFileName(referenceDate.minusDays(60), 1L)).apply {
+            writeBytes("boundary".toByteArray())
+        }
+        val recent = File(dir, SchedulePhotoStorage.buildPhotoFileName(referenceDate.minusDays(10), 1L)).apply {
+            writeBytes("recent".toByteArray())
+        }
+        val future = File(dir, SchedulePhotoStorage.buildPhotoFileName(referenceDate.plusDays(5), 1L)).apply {
+            writeBytes("future".toByteArray())
+        }
+
+        val deleted = SchedulePhotoStorage.purgeExpiredPhotosInDirectory(
+            directory = dir,
+            maxAgeDays = SchedulePhotoStorage.LOCAL_PHOTO_RETENTION_DAYS,
+            referenceDate = referenceDate
+        )
+
+        assertEquals(1, deleted)
+        assertFalse(expired.exists())
+        assertTrue(boundary.exists())
+        assertTrue(recent.exists())
+        assertTrue(future.exists())
     }
 }
