@@ -40,11 +40,13 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,6 +84,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -91,11 +94,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.graficasbk.app.BuildConfig
+import com.graficasbk.app.R
 import com.graficasbk.app.data.preferences.AppThemeMode
 import com.graficasbk.app.data.preferences.NotificationPreferences
 import com.graficasbk.app.data.preferences.NotificationSettings
+import com.graficasbk.app.data.preferences.OnboardingPreferences
 import com.graficasbk.app.data.preferences.ThemePreferences
+import com.graficasbk.app.data.preferences.TutorialTab
 import com.graficasbk.app.data.remote.CloudApiResult
+import com.graficasbk.app.data.remote.CloudConnectionStatus
 import com.graficasbk.app.data.remote.CloudSyncManager
 import com.graficasbk.app.data.remote.CloudSyncPreferences
 import com.graficasbk.app.data.remote.CloudSyncSettings
@@ -112,7 +119,8 @@ import kotlinx.coroutines.launch
 private enum class OptionsSection {
     CLOUD_SYNC,
     REMINDERS,
-    APPEARANCE
+    APPEARANCE,
+    TUTORIALS
 }
 
 private enum class OptionsReminderTimeTarget {
@@ -122,18 +130,22 @@ private enum class OptionsReminderTimeTarget {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OptionsScreen(
-    @Suppress("UNUSED_PARAMETER") repository: ScheduleRepository,
+    repository: ScheduleRepository,
     themePreferences: ThemePreferences,
     notificationPreferences: NotificationPreferences,
+    onboardingPreferences: OnboardingPreferences,
     cloudSyncPreferences: CloudSyncPreferences,
     cloudSyncManager: CloudSyncManager,
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val currentUser by repository.observeCurrentUser().collectAsStateWithLifecycle(initialValue = null)
     val selectedThemeMode by themePreferences.themeMode.collectAsStateWithLifecycle()
     val glowEnabled by themePreferences.glowEnabled.collectAsStateWithLifecycle()
     val notifSettings by notificationPreferences.settings.collectAsStateWithLifecycle()
+    val dismissedTutorialKeys by onboardingPreferences.dismissedKeys.collectAsStateWithLifecycle()
     val cloudSettings by cloudSyncPreferences.settings.collectAsStateWithLifecycle()
+    val cloudConnectionStatus by cloudSyncPreferences.connectionStatus.collectAsStateWithLifecycle()
 
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -175,11 +187,33 @@ fun OptionsScreen(
         }
     }
 
+    val tutorialsSubtitle = remember(currentUser?.legajo, dismissedTutorialKeys) {
+        val legajo = currentUser?.legajo
+        if (legajo.isNullOrBlank()) {
+            "Guías rápidas por pestaña"
+        } else {
+            val total = TutorialTab.entries.size
+            val active = TutorialTab.entries.count { tab ->
+                onboardingPreferences.isTabEnabled(
+                    dismissed = dismissedTutorialKeys,
+                    legajo = legajo,
+                    tab = tab
+                )
+            }
+            when (active) {
+                0 -> "Todos desactivados"
+                total -> "Todos activos ($active de $total)"
+                else -> "$active de $total activos"
+            }
+        }
+    }
+
     val topBarTitle = when (activeSection) {
-        null -> "Opciones"
+        null -> "Ajustes"
         OptionsSection.CLOUD_SYNC -> "Sincronización en la nube"
         OptionsSection.REMINDERS -> "Recordatorios de horarios"
         OptionsSection.APPEARANCE -> "Apariencia"
+        OptionsSection.TUTORIALS -> "Tutoriales"
     }
 
     AtmosphericGlowBox(
@@ -241,6 +275,7 @@ fun OptionsScreen(
                                 notifSettings = notifSettings,
                                 selectedThemeMode = selectedThemeMode,
                                 glowEnabled = glowEnabled,
+                                tutorialsSubtitle = tutorialsSubtitle,
                                 onSelectSection = { activeSection = it }
                             )
                         }
@@ -248,6 +283,7 @@ fun OptionsScreen(
                         OptionsSection.CLOUD_SYNC -> {
                             CloudSyncOptionsCard(
                                 cloudSettings = cloudSettings,
+                                connectionStatus = cloudConnectionStatus,
                                 isClientConfigured = cloudSyncManager.isClientConfigured,
                                 uploadEnabled = BuildConfig.CLOUD_UPLOAD_ENABLED,
                                 onVerifyReader = { storeId, password ->
@@ -324,6 +360,13 @@ fun OptionsScreen(
                                 onToggleGlow = { themePreferences.setGlowEnabled(it) }
                             )
                         }
+
+                        OptionsSection.TUTORIALS -> {
+                            TutorialsSectionContent(
+                                repository = repository,
+                                onboardingPreferences = onboardingPreferences
+                            )
+                        }
                     }
                 }
             }
@@ -385,6 +428,7 @@ private fun OptionsMenuListCard(
     notifSettings: NotificationSettings,
     selectedThemeMode: AppThemeMode,
     glowEnabled: Boolean,
+    tutorialsSubtitle: String,
     onSelectSection: (OptionsSection) -> Unit
 ) {
     val cloudSubtitle = if (cloudSettings.hasReaderConfig) {
@@ -469,6 +513,18 @@ private fun OptionsMenuListCard(
                 title = "Apariencia",
                 subtitle = appearanceSubtitle,
                 onClick = { onSelectSection(OptionsSection.APPEARANCE) }
+            )
+
+            HorizontalDivider(
+                color = FastiTheme.colors.outlineVariant,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+
+            OptionsMenuListRow(
+                icon = Icons.Outlined.MenuBook,
+                title = "Tutoriales",
+                subtitle = tutorialsSubtitle,
+                onClick = { onSelectSection(OptionsSection.TUTORIALS) }
             )
         }
     }
@@ -727,6 +783,7 @@ private fun AppearanceOptionsCard(
 @Composable
 private fun CloudSyncOptionsCard(
     cloudSettings: CloudSyncSettings,
+    connectionStatus: CloudConnectionStatus,
     isClientConfigured: Boolean,
     uploadEnabled: Boolean,
     onVerifyReader: suspend (storeId: String, password: String) -> CloudApiResult<*>,
@@ -735,6 +792,8 @@ private fun CloudSyncOptionsCard(
     onShowFeedback: (String) -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val isDark = FastiTheme.colors.isDark
+    val connectedGreen = if (isDark) Color(0xFF10B981) else Color(0xFF0D9468)
 
     var storeIdInput by remember { mutableStateOf(cloudSettings.storeId) }
     var readerPasswordInput by remember { mutableStateOf(cloudSettings.readerPassword) }
@@ -764,11 +823,21 @@ private fun CloudSyncOptionsCard(
             }
 
             if (cloudSettings.verifiedStoreName.isNotBlank() && cloudSettings.storeId.isNotBlank()) {
+                val isDisconnected = connectionStatus == CloudConnectionStatus.DISCONNECTED
+                val statusTint = if (isDisconnected) MaterialTheme.colorScheme.error else connectedGreen
+
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     color = FastiTheme.colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDisconnected) {
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                        } else {
+                            FastiTheme.colors.outlineVariant
+                        }
+                    )
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -776,17 +845,29 @@ private fun CloudSyncOptionsCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CheckCircle,
+                            imageVector = if (isDisconnected) {
+                                Icons.Outlined.WarningAmber
+                            } else {
+                                Icons.Outlined.CheckCircle
+                            },
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            tint = statusTint,
+                            modifier = Modifier.size(20.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Conectado a ${cloudSettings.verifiedStoreName}",
+                                text = if (isDisconnected) {
+                                    "Sin conexión con ${cloudSettings.verifiedStoreName}"
+                                } else {
+                                    "Conectado a ${cloudSettings.verifiedStoreName}"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = if (isDisconnected) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                             )
                             val detail = buildString {
                                 append("Código: ${cloudSettings.storeId}")
@@ -800,6 +881,18 @@ private fun CloudSyncOptionsCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Icon(
+                            painter = painterResource(
+                                id = if (isDisconnected) {
+                                    R.drawable.ic_plug_disconnected
+                                } else {
+                                    R.drawable.ic_plug_connected
+                                }
+                            ),
+                            contentDescription = if (isDisconnected) "Sin conexión" else "Conectado",
+                            tint = statusTint,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
                 }
             }

@@ -732,7 +732,7 @@ fun TeamScreen(
         )
     }
 
-    // Aviso si falta configurar la clave de editor en Opciones
+    // Aviso si falta configurar la clave de editor en Ajustes
     if (uiState.cloudUploadNeedsEditorConfig) {
         AlertDialog(
             onDismissRequest = { viewModel.consumeCloudUploadNeedsEditorConfig() },
@@ -742,7 +742,7 @@ fun TeamScreen(
             title = { Text("Configurar Modo Editor", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text(
-                    "Para publicar planillas en la nube necesitás ingresar el código de tienda y la contraseña de editor en Opciones."
+                    "Para publicar planillas en la nube necesitás ingresar el código de tienda y la contraseña de editor en Ajustes."
                 )
             },
             confirmButton = {
@@ -752,7 +752,7 @@ fun TeamScreen(
                         onNavigateToOptions()
                     }
                 ) {
-                    Text("Ir a Opciones", fontWeight = FontWeight.SemiBold)
+                    Text("Ir a Ajustes", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -768,6 +768,7 @@ fun TeamScreen(
         ScanReviewOverlay(
             session = session,
             currentUserLegajo = currentUserLegajo,
+            recentEmployees = uiState.recentEmployees,
             onSelectPage = { viewModel.selectReviewPage(it) },
             onRemovePage = { viewModel.removeReviewPage(it) },
             onUpdatePageDate = { idx, date -> viewModel.updateReviewPageDate(idx, date) },

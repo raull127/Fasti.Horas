@@ -321,7 +321,7 @@ class CloudSyncManager(
                 CloudSyncCheckResult.SkippedSilently
             } else {
                 CloudSyncCheckResult.Error(
-                    message = "Primero configurá el código de tienda y contraseña en Opciones.",
+                    message = "Primero configurá el código de tienda y contraseña en Ajustes.",
                     needsConfiguration = true
                 )
             }
@@ -612,7 +612,7 @@ class CloudSyncManager(
         val settings = store.settings.value
         if (!settings.hasEditorConfig) {
             return@withContext CloudSyncUploadResult.Error(
-                message = "Configurá el código de tienda y la contraseña de editor en Opciones.",
+                message = "Configurá el código de tienda y la contraseña de editor en Ajustes.",
                 needsEditorConfig = true
             )
         }

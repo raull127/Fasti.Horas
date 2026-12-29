@@ -82,6 +82,7 @@ import com.graficasbk.app.data.storage.SchedulePhotoStorage
 import com.graficasbk.app.domain.calculator.RestPeriodChecker
 import com.graficasbk.app.domain.model.EmployeeProfile
 import com.graficasbk.app.notifications.ShiftNotificationHelper
+import com.graficasbk.app.ui.components.AppUpdateAvailableDialog
 import com.graficasbk.app.ui.components.CloudShiftConflictDialog
 import com.graficasbk.app.ui.components.CloudSyncProgressDialog
 import com.graficasbk.app.ui.components.CloudUpdateAvailableDialog
@@ -234,6 +235,7 @@ private fun AuthenticatedAppScaffold(
     val scheduleRecognizer = app.scheduleRecognizer
     val cloudSyncPreferences = app.cloudSyncPreferences
     val cloudSyncManager = app.cloudSyncManager
+    val appUpdateManager = app.appUpdateManager
 
     // Selecciona inmediatamente la configuración de nube de la cuenta activa
     remember(currentUser.legajo) {
@@ -243,6 +245,7 @@ private fun AuthenticatedAppScaffold(
 
     val cloudSettings by cloudSyncPreferences.settings.collectAsStateWithLifecycle()
     val cloudConnectionStatus by cloudSyncPreferences.connectionStatus.collectAsStateWithLifecycle()
+    val startupUpdateRelease by appUpdateManager.startupPromptRelease.collectAsStateWithLifecycle()
     val showCloudSyncButton = BuildConfig.CLOUD_SYNC_ENABLED &&
             cloudSyncManager.isClientConfigured &&
             cloudSettings.hasReaderConfig
@@ -388,6 +391,14 @@ private fun AuthenticatedAppScaffold(
         }
     }
 
+    fun triggerAutoAppUpdateCheck() {
+        val currentSettings = cloudSyncPreferences.settings.value
+        if (!appUpdateManager.isFeatureEnabled || !currentSettings.hasReaderConfig) return
+        coroutineScope.launch {
+            appUpdateManager.checkForUpdates(isAuto = true)
+        }
+    }
+
     fun triggerManualCloudSync() {
         if (isCloudSyncBusy || isQuickImportBusy) return
         coroutineScope.launch {
@@ -440,9 +451,10 @@ private fun AuthenticatedAppScaffold(
         }
     }
 
-    // Actualización automática al iniciar/retomar la app (si la cuenta actual tiene tienda configurada)
+    // Actualización automática al iniciar/retomar la app (horarios + chequeo OTA en flavor user)
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         triggerAutoCloudSync()
+        triggerAutoAppUpdateCheck()
     }
 
     fun readAndStageImport(uri: Uri) {
@@ -654,7 +666,6 @@ private fun AuthenticatedAppScaffold(
                                 onNavigateToProfile = { navController.navigate(AppRoute.Profile) },
                                 onNavigateToAccounts = { navController.navigate(AppRoute.Accounts) },
                                 onNavigateToOptions = { navController.navigate(AppRoute.Options) },
-                                onNavigateToTutorials = { navController.navigate(AppRoute.Tutorials) },
                                 onNavigateToAbout = { navController.navigate(AppRoute.About) },
                                 onMenuOpenChanged = { isOpen ->
                                     isHomeMenuOpen = isOpen
@@ -722,6 +733,7 @@ private fun AuthenticatedAppScaffold(
                                 repository = repository,
                                 themePreferences = themePreferences,
                                 notificationPreferences = notificationPreferences,
+                                onboardingPreferences = onboardingPreferences,
                                 cloudSyncPreferences = cloudSyncPreferences,
                                 cloudSyncManager = cloudSyncManager,
                                 onNavigateBack = { navController.popBackStack() }
@@ -737,6 +749,8 @@ private fun AuthenticatedAppScaffold(
                         composable<AppRoute.About> {
                             AboutScreen(
                                 repository = repository,
+                                appUpdateManager = appUpdateManager,
+                                onNavigateToOptions = { navController.navigate(AppRoute.Options) },
                                 onNavigateBack = { navController.popBackStack() }
                             )
                         }
@@ -870,7 +884,31 @@ private fun AuthenticatedAppScaffold(
         )
     }
 
-    // Aviso si falta configurar código de tienda o contraseña en Opciones
+    // Popup automático de nueva versión de la app (solo flavor user, sin pisar otros diálogos)
+    val canShowAppUpdatePrompt = cloudSyncOverlay == null &&
+            pendingCloudUpdate == null &&
+            pendingShiftConflicts.isEmpty() &&
+            pendingQuickImport == null &&
+            !isQuickImportBusy
+
+    if (canShowAppUpdatePrompt) {
+        startupUpdateRelease?.let { release ->
+            AppUpdateAvailableDialog(
+                release = release,
+                onGoToUpdate = {
+                    appUpdateManager.consumeStartupPrompt()
+                    navController.navigate(AppRoute.About) {
+                        launchSingleTop = true
+                    }
+                },
+                onDismiss = {
+                    appUpdateManager.dismissStartupPrompt(release.versionCode)
+                }
+            )
+        }
+    }
+
+    // Aviso si falta configurar código de tienda o contraseña en Ajustes
     cloudSyncNeedsConfigMessage?.let { configMessage ->
         AlertDialog(
             onDismissRequest = { cloudSyncNeedsConfigMessage = null },
@@ -886,7 +924,7 @@ private fun AuthenticatedAppScaffold(
                         navController.navigate(AppRoute.Options)
                     }
                 ) {
-                    Text("Ir a Opciones", fontWeight = FontWeight.SemiBold)
+                    Text("Ir a Ajustes", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {

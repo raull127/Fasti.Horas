@@ -41,6 +41,7 @@ data class TeamUiState(
     val selectedDate: LocalDate = LocalDate.now(),
     val entries: List<TeamShiftEntry> = emptyList(),
     val dailyMeta: DailyScheduleMeta? = null,
+    val recentEmployees: List<EmployeeProfile> = emptyList(),
     val searchQuery: String = "",
     val currentUserShift: WorkShift? = null,
     val scanProgressText: String? = null,
@@ -158,6 +159,13 @@ data class TeamUiState(
     }
 }
 
+private data class TeamRepoData(
+    val entries: List<TeamShiftEntry>,
+    val meta: DailyScheduleMeta?,
+    val currentUser: EmployeeProfile?,
+    val recentEmployees: List<EmployeeProfile>
+)
+
 private data class TeamUiOverlays(
     val searchQuery: String,
     val scanProgressText: String?,
@@ -189,15 +197,24 @@ class TeamViewModel(
     private val cloudUploadNeedsEditorConfig = MutableStateFlow(false)
     private val recentUploadDatesCount = MutableStateFlow<Int?>(null)
 
+    private val recentEmployeesFlow: StateFlow<List<EmployeeProfile>> =
+        repository.observeRecentEmployees(daysBack = 30L)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyList()
+            )
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<TeamUiState> = selectedDate
         .flatMapLatest { date ->
             val repoDataFlow = combine(
                 repository.observeTeamShiftsForDate(date),
                 repository.observeDailyMeta(date),
-                repository.observeCurrentUser()
-            ) { entries, meta, currentUser ->
-                Triple(entries, meta, currentUser)
+                repository.observeCurrentUser(),
+                recentEmployeesFlow
+            ) { entries, meta, currentUser, recentEmployees ->
+                TeamRepoData(entries, meta, currentUser, recentEmployees)
             }
 
             val overlaysFlow = combine(
@@ -217,15 +234,16 @@ class TeamViewModel(
                 CloudUploadUiOverlay(uploadProgress, needsConfig, recentCount)
             }
 
-            combine(repoDataFlow, overlaysFlow, cloudOverlayFlow) { (entries, meta, currentUser), overlays, cloud ->
-                val myShift = currentUser?.let { user ->
-                    entries.firstOrNull { it.employee.legajo == user.legajo }?.shift
+            combine(repoDataFlow, overlaysFlow, cloudOverlayFlow) { repoData, overlays, cloud ->
+                val myShift = repoData.currentUser?.let { user ->
+                    repoData.entries.firstOrNull { it.employee.legajo == user.legajo }?.shift
                 }
                 TeamUiState(
                     isLoading = false,
                     selectedDate = date,
-                    entries = entries,
-                    dailyMeta = meta,
+                    entries = repoData.entries,
+                    dailyMeta = repoData.meta,
+                    recentEmployees = repoData.recentEmployees,
                     searchQuery = overlays.searchQuery,
                     currentUserShift = myShift,
                     scanProgressText = overlays.scanProgressText,
@@ -344,7 +362,10 @@ class TeamViewModel(
                     }
                     batch.uploadedDays == 0 -> {
                         val err = batch.firstErrorMessage ?: "No se pudieron publicar las planillas."
-                        if (err.contains("editor", ignoreCase = true) || err.contains("Opciones", ignoreCase = true)) {
+                        if (err.contains("editor", ignoreCase = true) ||
+                            err.contains("Ajustes", ignoreCase = true) ||
+                            err.contains("Opciones", ignoreCase = true)
+                        ) {
                             cloudUploadNeedsEditorConfig.value = true
                             null
                         } else {

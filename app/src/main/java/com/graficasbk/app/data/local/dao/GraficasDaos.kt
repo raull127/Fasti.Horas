@@ -112,6 +112,15 @@ interface WorkShiftDao {
     )
     fun observeDatesWithShifts(ownerLegajo: String): Flow<List<String>>
 
+    @Query(
+        "SELECT DISTINCT employeeLegajo FROM work_shifts " +
+                "WHERE ownerLegajo = :ownerLegajo AND dateIso >= :fromDateIso"
+    )
+    fun observeDistinctEmployeeLegajosSince(
+        ownerLegajo: String,
+        fromDateIso: String
+    ): Flow<List<String>>
+
     @Upsert
     suspend fun upsertShift(shift: WorkShiftEntity)
 

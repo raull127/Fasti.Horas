@@ -90,6 +90,39 @@ class ScheduleRepository(
         return employeeDao.getAllEmployees().map { it.toDomain() }
     }
 
+    /**
+     * Observa los empleados distintos que tuvieron alguna asignación en los últimos [daysBack] días
+     * (y fechas futuras cargadas) para la cuenta activa, ordenados alfabéticamente.
+     */
+    fun observeRecentEmployees(daysBack: Long = 30L): Flow<List<EmployeeProfile>> {
+        val fromDateIso = LocalDate.now().minusDays(daysBack.coerceAtLeast(1L)).toString()
+        return observeOwnerLegajo().flatMapLatest { owner ->
+            combine(
+                workShiftDao.observeDistinctEmployeeLegajosSince(owner, fromDateIso),
+                employeeDao.observeAllEmployees()
+            ) { recentLegajos, employeeEntities ->
+                val employeesByLegajo = employeeEntities.associateBy { it.legajo }
+                recentLegajos
+                    .distinct()
+                    .map { legajo ->
+                        employeesByLegajo[legajo]?.toDomain()
+                            ?: EmployeeProfile(
+                                legajo = legajo,
+                                fullName = legajo,
+                                isCurrentUser = false,
+                                isRegisteredAccount = false
+                            )
+                    }
+                    .sortedWith(
+                        compareBy<EmployeeProfile>(
+                            { it.fullName.lowercase(spanishLocale) },
+                            { it.legajo }
+                        )
+                    )
+            }
+        }
+    }
+
     suspend fun loginOrRegisterUser(
         legajo: String,
         fullName: String

@@ -30,8 +30,8 @@ android {
         applicationId = "com.graficasbk.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 18
-        versionName = "3.0.1"
+        versionCode = 19
+        versionName = "3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "CLOUD_API_BASE_URL", "\"$cloudApiBaseUrl\"")
@@ -43,11 +43,13 @@ android {
             dimension = "role"
             buildConfigField("boolean", "CLOUD_SYNC_ENABLED", "true")
             buildConfigField("boolean", "CLOUD_UPLOAD_ENABLED", "false")
+            buildConfigField("boolean", "IN_APP_UPDATE_ENABLED", "true")
         }
         create("admin") {
             dimension = "role"
             buildConfigField("boolean", "CLOUD_SYNC_ENABLED", "true")
             buildConfigField("boolean", "CLOUD_UPLOAD_ENABLED", "true")
+            buildConfigField("boolean", "IN_APP_UPDATE_ENABLED", "false")
         }
     }
 
@@ -104,4 +106,6 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+
 }

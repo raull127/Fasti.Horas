@@ -56,8 +56,15 @@ fun TutorialTipCard(
     bulletsAsCards: Boolean = false,
     showCloseIcon: Boolean = true,
     skipLabel: String? = null,
-    onSkipClick: (() -> Unit)? = null
+    onSkipClick: (() -> Unit)? = null,
+    tutorialHintText: String = "Guía rápida: tocá \"Entendido\" para ocultarla. Podés volver a verla en Ajustes."
 ) {
+    val headerEyebrow = if (!stepLabel.isNullOrBlank()) {
+        "TUTORIAL · $stepLabel"
+    } else {
+        "TUTORIAL · GUÍA RÁPIDA"
+    }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -70,7 +77,7 @@ fun TutorialTipCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Cabecera: ícono circular + (PASO X DE Y) + título + botón cerrar X
+            // Cabecera: ícono circular + etiqueta TUTORIAL + título + botón cerrar X
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -97,15 +104,13 @@ fun TutorialTipCard(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        if (!stepLabel.isNullOrBlank()) {
-                            Text(
-                                text = stepLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.6.sp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        Text(
+                            text = headerEyebrow,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleMedium,
@@ -171,6 +176,15 @@ fun TutorialTipCard(
                         }
                     }
                 }
+            }
+
+            // Aclaración breve para usuarios casuales
+            if (tutorialHintText.isNotBlank()) {
+                Text(
+                    text = tutorialHintText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                )
             }
 
             // Pie: enlace opcional "Omitir guía" + botón píldora "Entendido"

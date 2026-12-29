@@ -50,10 +50,9 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Schedule
@@ -63,7 +62,7 @@ import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -168,7 +167,6 @@ fun HomeScreen(
     onNavigateToProfile: () -> Unit,
     onNavigateToAccounts: () -> Unit,
     onNavigateToOptions: () -> Unit,
-    onNavigateToTutorials: () -> Unit,
     onNavigateToAbout: () -> Unit,
     onMenuOpenChanged: (Boolean) -> Unit = {}
 ) {
@@ -308,10 +306,6 @@ fun HomeScreen(
                         isMenuDrawerOpen = false
                         onNavigateToOptions()
                     },
-                    onTutorialsClick = {
-                        isMenuDrawerOpen = false
-                        onNavigateToTutorials()
-                    },
                     onAboutClick = {
                         isMenuDrawerOpen = false
                         onNavigateToAbout()
@@ -353,7 +347,6 @@ private fun HomeSideMenuSheet(
     onProfileClick: () -> Unit,
     onAccountsClick: () -> Unit,
     onOptionsClick: () -> Unit,
-    onTutorialsClick: () -> Unit,
     onAboutClick: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
@@ -523,13 +516,8 @@ private fun HomeSideMenuSheet(
                     )
                     SideMenuItem(
                         icon = Icons.Outlined.Settings,
-                        label = "Opciones",
+                        label = "Ajustes",
                         onClick = onOptionsClick
-                    )
-                    SideMenuItem(
-                        icon = Icons.Outlined.MenuBook,
-                        label = "Tutoriales",
-                        onClick = onTutorialsClick
                     )
                     SideMenuItem(
                         icon = Icons.Outlined.Info,
@@ -675,106 +663,98 @@ private fun NotificationsBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                width = 38.dp,
+                height = 4.dp,
+                color = FastiTheme.colors.outlineVariant
+            )
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Cabecera: ícono + título + engranaje (Opciones) + cerrar
+            // Cabecera limpia: título + engranaje (Ajustes) + botón cerrar circular
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = "Notificaciones",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                    IconButton(
+                        onClick = onOpenOptionsClick,
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.NotificationsActive,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = "Notificaciones",
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onOpenOptionsClick) {
-                        Icon(
                             imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Configurar recordatorios en Opciones",
+                            contentDescription = "Configurar recordatorios en Ajustes",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Cerrar"
-                        )
+                    Surface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = FastiTheme.colors.surfaceContainerHigh,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Cerrar",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
 
             if (!hasNotifications) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = FastiTheme.colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, FastiTheme.colors.outlineVariant)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 24.dp, bottom = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 26.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(FastiTheme.colors.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(FastiTheme.colors.surfaceContainerHigh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.NotificationsNone,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        Text(
-                            text = "No tenés notificaciones por el momento",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "Acá vas a ver avisos internos de la App",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                        Icon(
+                            imageVector = Icons.Outlined.NotificationsOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
+                    Text(
+                        text = "Sin notificaciones",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -789,16 +769,6 @@ private fun NotificationsBottomSheet(
                         )
                     }
                 }
-            }
-
-            Button(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                Text("Listo", fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -1073,7 +1043,7 @@ private fun HomeDashboardContent(
                         TutorialBulletItem(
                             icon = Icons.Outlined.Sync,
                             label = "Actualizar",
-                            description = "aparece junto a la campanita cuando cargás el código de tu tienda en Opciones."
+                            description = "aparece junto a la campanita cuando cargás el código de tu tienda en Ajustes."
                         ),
                         TutorialBulletItem(
                             icon = Icons.Outlined.NotificationsActive,
